@@ -14,7 +14,7 @@ Unit tests use mountinfo lines captured from a running cluster.
 | Kernel | `/sys/kernel/btf/vmlinux` | CO-RE relocations resolve against the running kernel | 6.0 MB BTF |
 | Kernel | `CONFIG_BPF_SYSCALL`, `CONFIG_BPF_JIT`, `CONFIG_DEBUG_INFO_BTF` | load and JIT the program | `y` |
 | Kernel | `CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS` | BPF trampoline behind `fexit` | `y` |
-| Toolchain | Go 1.24+ | module language version | 1.26.8 (Linux), 1.27 (Windows) |
+| Toolchain | Go 1.26+ | module language version; the oldest Go release still receiving security fixes | 1.26.8 (Linux), 1.27 (Windows) |
 | Toolchain | clang 14+ with the BPF target | compiles `bpf/kubestale.bpf.c` | 21.1.8 |
 | Toolchain | libbpf headers (`libbpf-dev`) | `bpf_helpers.h`, `bpf_tracing.h`, `bpf_core_read.h` | Ubuntu 26.04 package |
 | Toolchain | bpftool 7+ | verifier log, attach, run-time statistics | 7.7.0 |
@@ -52,6 +52,21 @@ uses it, never ahead of it, so `go.mod` always matches what the binary links.
 | `make verify-bpf` | compiles the eBPF program, loads it through the verifier, attaches it, measures it, unloads it | Linux, root |
 | `make image` | builds the container image (static binary on distroless, digest-pinned bases) | Docker |
 | `make e2e` | creates a kind cluster, runs every scenario, deletes the cluster (`KEEP=1` keeps it) | Docker, kind |
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`:
+
+| Job | Runs | Proves |
+|---|---|---|
+| `vet, test, govulncheck` | `gofmt`, `go vet`, `go test -race`, `govulncheck` | the code builds, is race-free under test and calls no known-vulnerable code |
+| `eBPF verify (runner kernel)` | `hack/doctor.sh kernel toolchain`, `hack/verify-bpf.sh` | the program passes the verifier and attaches on the runner's kernel, a second kernel besides the development one |
+| `e2e (kind)` | `hack/doctor.sh cluster`, `test/e2e/run.sh` | scenarios E01–E12 on a fresh cluster |
+
+The workflow follows the same rules as the rest of the repository: `pull_request` only (never
+`pull_request_target`), a read-only token, no secrets and no caches, actions pinned by commit
+SHA, and kind and kubectl pinned by version and SHA-256. It passes `actionlint` and `zizmor`
+with no findings.
 
 ## Measured results
 

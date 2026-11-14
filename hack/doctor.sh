@@ -3,8 +3,12 @@
 # program and run the end-to-end suite. It reads the running kernel, not a
 # list of assumptions: every line is a probe.
 #
-# Exit status: 0 when every required check passes, 1 otherwise.
+# Usage: doctor.sh [kernel] [toolchain] [cluster]   (default: all three)
+# Exit status: 0 when every required check in the chosen sections passes.
 set -uo pipefail
+
+SECTIONS=" ${*:-kernel toolchain cluster} "
+want() { [[ $SECTIONS == *" $1 "* ]]; }
 
 fail=0
 row() { printf '  %-6s %-34s %s\n' "$1" "$2" "$3"; }
@@ -24,37 +28,6 @@ kconfig() {
 	fi
 }
 
-echo "Kernel"
-if [ "$(uname -s)" != Linux ]; then
-	miss "operating system" "$(uname -s); eBPF and /proc need Linux"
-else
-	rel=$(uname -r)
-	base=${rel%%-*}
-	# 5.8: BPF ring buffer. fexit needs 5.5 and BTF needs 5.4, so 5.8 is the floor.
-	if version_ge "$base" 5.8; then pass "kernel >= 5.8" "$rel"; else miss "kernel >= 5.8" "$rel"; fi
-	if [ -r /sys/kernel/btf/vmlinux ]; then
-		pass "BTF (/sys/kernel/btf/vmlinux)" "$(stat -c %s /sys/kernel/btf/vmlinux) bytes"
-	else
-		miss "BTF (/sys/kernel/btf/vmlinux)" "absent; CO-RE relocations cannot resolve"
-	fi
-	for key in CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_DEBUG_INFO_BTF CONFIG_FUNCTION_TRACER CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS; do
-		v=$(kconfig "$key")
-		if [ "$v" = y ]; then
-			pass "$key" y
-		elif [ -z "$v" ] && [ ! -r /proc/config.gz ] && [ ! -r "/boot/config-$(uname -r)" ]; then
-			warn "$key" "kernel config not readable"
-		else
-			miss "$key" "${v:-not set}"
-		fi
-	done
-	if mountpoint -q /sys/fs/bpf 2>/dev/null; then
-		pass "bpffs" /sys/fs/bpf
-	else
-		warn "bpffs" "not mounted; hack/verify-bpf.sh mounts it"
-	fi
-fi
-
-echo "Toolchain"
 tool() {
 	local name=$1 min=$2 got=$3
 	if ! command -v "$name" >/dev/null 2>&1; then
@@ -65,25 +38,63 @@ tool() {
 		miss "$name >= $min" "$got"
 	fi
 }
-tool go 1.24 "$(go env GOVERSION 2>/dev/null | sed 's/^go//')"
-tool clang 14 "$(clang -dumpversion 2>/dev/null)"
-tool make 4 "$(make --version 2>/dev/null | head -1 | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
-tool bpftool 7 "$(bpftool version 2>/dev/null | head -1 | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
-if [ -r /usr/include/bpf/bpf_helpers.h ]; then
-	pass "libbpf headers" /usr/include/bpf
-else
-	miss "libbpf headers" "install libbpf-dev"
+
+if want kernel; then
+	echo "Kernel"
+	if [ "$(uname -s)" != Linux ]; then
+		miss "operating system" "$(uname -s); eBPF and /proc need Linux"
+	else
+		rel=$(uname -r)
+		base=${rel%%-*}
+		# 5.8: BPF ring buffer. fexit needs 5.5 and BTF needs 5.4, so 5.8 is the floor.
+		if version_ge "$base" 5.8; then pass "kernel >= 5.8" "$rel"; else miss "kernel >= 5.8" "$rel"; fi
+		if [ -r /sys/kernel/btf/vmlinux ]; then
+			pass "BTF (/sys/kernel/btf/vmlinux)" "$(stat -c %s /sys/kernel/btf/vmlinux) bytes"
+		else
+			miss "BTF (/sys/kernel/btf/vmlinux)" "absent; CO-RE relocations cannot resolve"
+		fi
+		for key in CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_DEBUG_INFO_BTF CONFIG_FUNCTION_TRACER CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS; do
+			v=$(kconfig "$key")
+			if [ "$v" = y ]; then
+				pass "$key" y
+			elif [ -z "$v" ] && [ ! -r /proc/config.gz ] && [ ! -r "/boot/config-$(uname -r)" ]; then
+				warn "$key" "kernel config not readable"
+			else
+				miss "$key" "${v:-not set}"
+			fi
+		done
+		if mountpoint -q /sys/fs/bpf 2>/dev/null; then
+			pass "bpffs" /sys/fs/bpf
+		else
+			warn "bpffs" "not mounted; hack/verify-bpf.sh mounts it"
+		fi
+	fi
 fi
 
-echo "Cluster"
-tool docker 24 "$(docker version --format '{{.Server.Version}}' 2>/dev/null)"
-tool kind 0.20 "$(kind version 2>/dev/null | grep -oE 'v[0-9]+(\.[0-9]+)+' | head -1 | tr -d v)"
-tool kubectl 1.28 "$(kubectl version --client -o json 2>/dev/null | grep -oE '"gitVersion": *"v[0-9.]+' | grep -oE '[0-9]+(\.[0-9]+)+')"
+if want toolchain; then
+	echo "Toolchain"
+	tool go 1.26 "$(go env GOVERSION 2>/dev/null | sed 's/^go//')"
+	tool clang 14 "$(clang -dumpversion 2>/dev/null)"
+	tool make 4 "$(make --version 2>/dev/null | head -1 | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
+	tool bpftool 7 "$(bpftool version 2>/dev/null | head -1 | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
+	if [ -r /usr/include/bpf/bpf_helpers.h ]; then
+		pass "libbpf headers" /usr/include/bpf
+	else
+		miss "libbpf headers" "install libbpf-dev"
+	fi
+fi
 
-if sudo -n true 2>/dev/null; then
-	pass "root for BPF load" "passwordless sudo"
-else
-	warn "root for BPF load" "verify-bpf.sh will prompt for sudo"
+if want cluster; then
+	echo "Cluster"
+	tool docker 24 "$(docker version --format '{{.Server.Version}}' 2>/dev/null)"
+	tool kind 0.20 "$(kind version 2>/dev/null | grep -oE 'v[0-9]+(\.[0-9]+)+' | head -1 | tr -d v)"
+	tool kubectl 1.28 "$(kubectl version --client -o json 2>/dev/null | grep -oE '"gitVersion": *"v[0-9.]+' | grep -oE '[0-9]+(\.[0-9]+)+')"
+
+	if sudo -n true 2>/dev/null; then
+		pass "root for BPF load" "passwordless sudo"
+	else
+		warn "root for BPF load" "verify-bpf.sh will prompt for sudo"
+	fi
 fi
 
 echo
