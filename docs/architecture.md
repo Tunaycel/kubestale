@@ -65,10 +65,15 @@ before the tool started is still visible.
 One program on `fexit/do_filp_open`. Filters run in the kernel, cheapest first:
 
 1. `ret` is not an error pointer, and `f_mode & FMODE_READ` (drops `O_PATH` and write-only opens).
-2. `(f_inode->i_sb->s_dev, task->nsproxy->mnt_ns->ns.inum)` is a key of the `watches` map. Each
-   Secret and projected volume is its own tmpfs, so the device alone selects the volume and keeps
-   the ring buffer quiet; the mount namespace ties it to the container. The map value holds the
-   container's init TGID for step 3.
+2. `(f_inode->i_sb->s_dev, task->nsproxy->mnt_ns->ns.inum)` is a key of the `watches` map. The
+   mount namespace ties the key to the container; the map value holds the container's init TGID
+   for step 3. How much the device narrows depends on the volume type (measured on kubelet 1.37):
+   - Secret and projected volumes are each their own tmpfs (`0:856`, `0:885`), so the device
+     alone selects the volume and the ring buffer stays quiet.
+   - ConfigMap and downward API volumes are written to the node's disk (`ext4 8:80` on kind,
+     shared with all of `/var`). The key then admits every read open the container makes on that
+     disk, which in practice means its other disk-backed volumes; its rootfs is overlay, a
+     different device. User space drops those events by inode.
 3. The `real_parent` chain reaches the container's init process (its host TGID, from the CRI)
    within 32 steps. `runc exec` processes (exec probes, `kubectl exec`) descend from the shim,
    not from init, and are dropped.
@@ -110,7 +115,15 @@ Input: namespace, pod, container, and either a Secret/ConfigMap name and key or 
    sources.
 2. Ask the CRI (`ContainerStatus`, verbose) for the init process's host PID.
 3. Read `/proc/<pid>/ns/mnt` and `/proc/<pid>/mountinfo`. The volume's mount gives its device and
-   tells whether it is a `subPath` (a file bind mount, which never updates).
+   tells whether it is a `subPath`. A whole volume is mounted at its root; for a subPath the
+   kubelet resolves the key's symlinks and bind-mounts the file inside one revision directory, so
+   the mount's root runs through `..<timestamp>` and stays there. Once a later rotation deletes
+   that directory the kernel appends `//deleted` to the root, and the report says the container
+   reads stale content:
+
+   ```
+   5963 5950 0:863 /..2026_11_14_15_56_18.1452380136/password//deleted /etc/app/password ro - tmpfs
+   ```
 4. Watch the volume through `/proc/<pid>/root/<mountPath>`, never through the kubelet's directory,
    whose root differs between distributions (k3s, MicroK8s).
 
@@ -147,11 +160,18 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
 
 ## 6. Requirements
 
-- Layer 0: Linux, `hostPID`, read access to `/proc`. Root or `CAP_SYS_PTRACE` for other users'
-  processes.
+- Layer 0: Linux, `hostPID`, and `CAP_SYS_PTRACE` as the only capability: the kernel checks
+  ptrace read access before it shows another process's fd table, mountinfo or namespace links.
+  The pod is not privileged and its root filesystem is read-only. Measured: with every capability
+  dropped the scan cannot read `/proc/<pid>/ns/mnt` and reports `INCONCLUSIVE`, never a clean
+  verdict (scenario E12).
 - Layer 1: kernel with BTF; `fexit` (x86_64 5.5+, arm64 about 6.0+); `CAP_BPF` and `CAP_PERFMON`,
   in practice `CAP_SYS_ADMIN`. Without them, Layer 1 reports `UNSUPPORTED` and Layer 0 still runs.
 - cgroup v1 and v2 both work: no cgroup ID is used.
+
+Measured cost of the Layer 1 program on kernel 6.6 (`hack/verify-bpf.sh`): the verifier processes
+908 instructions with a 32-byte stack, and the program adds 81–156 ns per `open` system-wide while
+no volume is watched. See [development.md](development.md#measured-results).
 
 ## 7. Known limits
 
@@ -164,7 +184,8 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
 
 ## 8. Adversarial test matrix
 
-Every row is a kind scenario in `test/e2e`; a verdict change needs its row to pass.
+Every row is a kind scenario in `test/e2e`; a verdict change needs its row to pass. Rows marked
+with an E-number run today in `test/e2e/run.sh`.
 
 | # | Scenario | Expected |
 |---|---|---|
@@ -173,17 +194,20 @@ Every row is a kind scenario in `test/e2e`; a verdict change needs its row to pa
 | 3 | App spawns a child that reads the file | `OPENED_NEW_REVISION` |
 | 4 | Projected volume, only the ServiceAccount token rotates | no check triggered |
 | 5 | Token file's inode number equals the target's | no false match |
-| 6 | `subPath` mount | `NOT_UPDATABLE` |
-| 7 | Rotation happened before the tool started | Layer 0 verdict, else `INCONCLUSIVE` |
+| 6 | `subPath` mount, Secret and ConfigMap, before and after rotation (E02, E05, E11) | `NOT_UPDATABLE`, pinned revision named |
+| 7 | Rotation happened before the tool started (E07, E09, E10) | Layer 0 verdict, else `INCONCLUSIVE` |
 | 8 | Two checks on one container at once | both correct |
 | 9 | `shareProcessNamespace: true` | `OPENED_NEW_REVISION` for the app's own open |
 | 10 | Container restarts during the window | `INCONCLUSIVE`, restart named |
 | 11 | cgroup v1 node | works |
 | 12 | Kernel without fexit | Layer 1 `UNSUPPORTED`, Layer 0 runs |
+| 13 | Scanner lacks `CAP_SYS_PTRACE` (E12) | `INCONCLUSIVE`, never clean |
+| 14 | Same files before any rotation (E01, E04, E06) | `NO_OLD_REVISION_HELD`: no false positive |
 
 ## 9. Roadmap
 
-1. **v0.1:** Layer 0 (`kubestale scan`), procfs and mountinfo, JSON report, scenarios 2, 6, 7.
+1. **v0.1:** Layer 0 (`kubestale scan`), procfs and mountinfo, JSON report, scenarios 6, 7, 13,
+   14 (passing on kind), 2 with Layer 1.
 2. **v0.2:** Layer 1 (`kubestale check`), CRI resolution, scenarios 1, 3–5, 8–12.
 3. **v0.3:** agent mode, Prometheus metrics, DaemonSet.
 4. **Later:** Layer 2 TLS probe.
