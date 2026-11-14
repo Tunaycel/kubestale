@@ -72,16 +72,20 @@ with no findings.
 
 Kernel 6.6.87.2 (WSL2), kind v0.33.0, kubelet v1.37.0, containerd 2.3.4.
 
-**eBPF program** (`make verify-bpf`, 20 000 opens):
+**eBPF program** (`make verify-bpf`, 20 000 opens), the same object source on two kernels:
 
-| Metric | Value |
-|---|---|
-| Verifier | accepted, 911 instructions processed |
-| Stack | 32 bytes |
-| Attachment | `fexit/security_file_open` |
-| Cost per `open`, nothing watched | 82 ns mean (shared WSL2 host, so it varies with load) |
+| Metric | Linux 6.6.87 (WSL2, clang 21) | Linux 7.0.0-azure (CI runner, clang 18) |
+|---|---|---|
+| Attach point in BTF | `security_file_open` present | `security_file_open` present |
+| Verifier | accepted, 911 instructions | accepted, 1038 instructions |
+| Stack | 32 bytes | 40 bytes |
+| Invocations per open | 1.01 | 1.02 |
+| Cost per `open`, nothing watched | 82 ns mean | 300 ns mean |
 
-**End-to-end suite** (`make e2e`): 12 of 12 scenarios pass.
+Both hosts are shared virtual machines, so the cost is an upper bound that varies with load; the
+instruction count differs because each kernel's CO-RE relocations and verifier differ.
+
+**End-to-end suite** (`make e2e`): 12 of 12 scenarios pass, locally and on the CI runner.
 
 | ID | Scenario | Verdict | Exit |
 |---|---|---|---|

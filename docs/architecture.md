@@ -173,9 +173,9 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
   in practice `CAP_SYS_ADMIN`. Without them, Layer 1 reports `UNSUPPORTED` and Layer 0 still runs.
 - cgroup v1 and v2 both work: no cgroup ID is used.
 
-Measured cost of the Layer 1 program on kernel 6.6 (`hack/verify-bpf.sh`): the verifier processes
-911 instructions with a 32-byte stack, and the program adds about 82 ns per `open` system-wide while
-no volume is watched. See [development.md](development.md#measured-results).
+Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the verifier processes
+911 instructions (32-byte stack) and the program adds about 82 ns per `open` system-wide; on Linux
+7.0 (CI runner) 1038 instructions (40-byte stack) and about 300 ns. See [development.md](development.md#measured-results).
 
 ## 7. Known limits
 
