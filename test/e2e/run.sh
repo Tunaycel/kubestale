@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# run.sh is the Layer 0 end-to-end suite. It runs against a real kind cluster:
+# a real kubelet writes the Secret volumes with its AtomicWriter, a real
+# rotation swaps ..data, and kubestale runs in a hostPID pod on the node, the
+# way the agent will be deployed.
+#
+# Environment:
+#   CLUSTER  kind cluster name (default kubestale-e2e)
+#   KEEP     1 keeps the cluster after the run
+#   TIMEOUT  seconds to wait for the kubelet to apply the rotation (default 180)
+set -euo pipefail
+export MSYS_NO_PATHCONV=1 # Git Bash on Windows must not rewrite /etc/... arguments
+
+cd "$(dirname "$0")/../.."
+CLUSTER=${CLUSTER:-kubestale-e2e}
+NODE="${CLUSTER}-control-plane"
+NS=kubestale-e2e
+IMAGE=kubestale:e2e
+TIMEOUT=${TIMEOUT:-180}
+CTX="kind-${CLUSTER}"
+k() { kubectl --context "$CTX" "$@"; }
+
+passed=0
+failed=0
+results=()
+
+log() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
+
+cleanup() {
+	if [ "${KEEP:-0}" = 1 ]; then
+		log "keeping cluster $CLUSTER"
+	else
+		kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+	fi
+}
+
+# --- cluster -----------------------------------------------------------------
+if ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
+	log "creating kind cluster $CLUSTER"
+	kind create cluster --name "$CLUSTER" --wait 180s >/dev/null
+fi
+trap cleanup EXIT
+log "node $(k get node "$NODE" -o jsonpath='{.status.nodeInfo.kubeletVersion} {.status.nodeInfo.containerRuntimeVersion} kernel {.status.nodeInfo.kernelVersion}')"
+
+log "building $IMAGE"
+docker build -q -t "$IMAGE" --build-arg VERSION="e2e-$(git rev-parse --short HEAD)" . >/dev/null
+kind load docker-image "$IMAGE" --name "$CLUSTER" >/dev/null
+
+k delete namespace "$NS" --ignore-not-found --wait >/dev/null
+k apply -f test/e2e/manifests/workloads.yaml >/dev/null
+k -n "$NS" wait --for=condition=Ready pod --all --timeout=180s >/dev/null
+log "workloads ready"
+
+# --- helpers -----------------------------------------------------------------
+
+# host_pid POD prints the node-level PID of the pod's first container, read
+# from containerd through crictl on the node.
+host_pid() {
+	local id
+	id=$(k -n "$NS" get pod "$1" -o jsonpath='{.status.containerStatuses[0].containerID}')
+	docker exec "$NODE" crictl inspect -o go-template --template '{{.info.pid}}' "${id#containerd://}"
+}
+
+# scan NAME POD MOUNT [CAPS] runs kubestale in a one-shot hostPID pod on the
+# node and sets SCAN_EXIT, SCAN_REPORT and SCAN_VERDICT. The pod is not
+# privileged: it runs with every capability dropped except CAP_SYS_PTRACE,
+# which the kernel requires to read another process's fd table, mountinfo and
+# namespace links (ptrace access mode PTRACE_MODE_READ).
+scan() {
+	local name=$1 pod=$2 mount=$3 caps=${4:-'["SYS_PTRACE"]'} pid phase
+	pid=$(host_pid "$pod")
+	k -n "$NS" delete pod "$name" --ignore-not-found --wait >/dev/null
+	k apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Pod
+metadata: { name: $name, namespace: $NS }
+spec:
+  nodeName: $NODE
+  hostPID: true
+  restartPolicy: Never
+  containers:
+    - name: kubestale
+      image: $IMAGE
+      imagePullPolicy: Never
+      args: ["scan", "--pid", "$pid", "--mount", "$mount"]
+      securityContext:
+        runAsUser: 0
+        privileged: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        seccompProfile: { type: RuntimeDefault }
+        capabilities: { drop: ["ALL"], add: $caps }
+EOF
+	for _ in $(seq 120); do
+		phase=$(k -n "$NS" get pod "$name" -o jsonpath='{.status.phase}')
+		case $phase in Succeeded | Failed) break ;; esac
+		sleep 1
+	done
+	SCAN_EXIT=$(k -n "$NS" get pod "$name" -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}')
+	SCAN_REPORT=$(k -n "$NS" logs "$name")
+	SCAN_VERDICT=$(grep -oE '"verdict": *"[A-Z_]+"' <<<"$SCAN_REPORT" | grep -oE '[A-Z_]+' | tail -1)
+}
+
+# expect ID DESCRIPTION POD MOUNT VERDICT EXIT [CAPS]
+expect() {
+	local id=$1 desc=$2 pod=$3 mount=$4 want=$5 want_exit=$6
+	scan "scan-${id,,}" "$pod" "$mount" "${7:-}"
+	if [ "$SCAN_VERDICT" = "$want" ] && [ "$SCAN_EXIT" = "$want_exit" ]; then
+		passed=$((passed + 1))
+		results+=("PASS  $id  $desc  -> $SCAN_VERDICT (exit $SCAN_EXIT)")
+	else
+		failed=$((failed + 1))
+		results+=("FAIL  $id  $desc  -> got ${SCAN_VERDICT:-none} (exit ${SCAN_EXIT:-none}), want $want (exit $want_exit)")
+		printf '%s\n' "$SCAN_REPORT" >&2
+	fi
+	log "${results[-1]}"
+}
+
+# revision POD DIR prints the AtomicWriter revision ..data points at.
+revision() { k -n "$NS" exec "$1" -- readlink "$2/..data"; }
+
+# --- before the rotation -----------------------------------------------------
+
+expect E01 "Secret holder before rotation holds the current file" holder /etc/secret NO_OLD_REVISION_HELD 0
+expect E02 "Secret subPath is never updated" subpath /etc/app/password NOT_UPDATABLE 1
+expect E03 "path that is not a mount" holder /etc/does-not-exist INCONCLUSIVE 3
+expect E04 "ConfigMap holder before rotation holds the current file" cfg-holder /etc/cfg NO_OLD_REVISION_HELD 0
+expect E05 "ConfigMap subPath is never updated" cfg-holder /etc/one/app.yaml NOT_UPDATABLE 1
+expect E06 "projected holder before rotation holds the current file" projected-holder /etc/bundle NO_OLD_REVISION_HELD 0
+
+# --- rotation ----------------------------------------------------------------
+
+watched=("holder /etc/secret" "cfg-holder /etc/cfg" "projected-holder /etc/bundle")
+declare -A before
+for w in "${watched[@]}"; do before[$w]=$(revision $w); done
+log "rotating Secret app-secret and ConfigMap app-config"
+start=$(date +%s)
+k -n "$NS" patch secret app-secret --type merge -p '{"stringData":{"password":"revision-2"}}' >/dev/null
+k -n "$NS" patch configmap app-config --type merge -p '{"data":{"app.yaml":"revision: 2"}}' >/dev/null
+for w in "${watched[@]}"; do
+	while [ "$(revision $w)" = "${before[$w]}" ]; do
+		if [ $(($(date +%s) - start)) -ge "$TIMEOUT" ]; then
+			log "kubelet did not apply the rotation to $w within ${TIMEOUT}s"
+			exit 1
+		fi
+		sleep 2
+	done
+	log "kubelet applied the rotation to $w after $(($(date +%s) - start))s"
+done
+
+# --- after the rotation ------------------------------------------------------
+
+expect E12 "scanner without CAP_SYS_PTRACE never reports clean" holder /etc/secret INCONCLUSIVE 3 '[]'
+expect E07 "Secret holder keeps the deleted revision open" holder /etc/secret HOLDS_OLD_REVISION 1
+expect E08 "rereader holds nothing" rereader /etc/secret NO_OLD_REVISION_HELD 0
+expect E09 "ConfigMap holder keeps the deleted revision open" cfg-holder /etc/cfg HOLDS_OLD_REVISION 1
+expect E10 "projected holder keeps the deleted revision open" projected-holder /etc/bundle HOLDS_OLD_REVISION 1
+expect E11 "Secret subPath is pinned to a deleted revision" subpath /etc/app/password NOT_UPDATABLE 1
+if ! grep -q '"pinned_revision_deleted": true' <<<"$SCAN_REPORT"; then
+	failed=$((failed + 1))
+	results+=("FAIL  E11  report does not mark the pinned revision as deleted")
+	log "${results[-1]}"
+fi
+
+# --- summary -----------------------------------------------------------------
+echo
+printf '%s\n' "${results[@]}"
+echo
+echo "$passed passed, $failed failed"
+[ "$failed" -eq 0 ]
