@@ -35,7 +35,7 @@ cleanup() {
 }
 
 # --- cluster -----------------------------------------------------------------
-if ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
+if ! kind get clusters 2>/dev/null | grep -x "$CLUSTER" >/dev/null; then
 	log "creating kind cluster $CLUSTER"
 	kind create cluster --name "$CLUSTER" --wait 180s >/dev/null
 fi
