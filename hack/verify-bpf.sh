@@ -35,7 +35,12 @@ trap cleanup EXIT
 
 mkdir -p "$(dirname "$OUT")"
 echo "compile   clang $(clang -dumpversion), target bpf, arch $ARCH"
-clang -O2 -g -Wall -Werror -target bpf -D__TARGET_ARCH_"$ARCH" -c bpf/kubestale.bpf.c -o "$OUT"
+# Debian and Ubuntu keep <asm/*.h> under the multiarch directory, which clang
+# does not search for the bpf target.
+MULTIARCH=/usr/include/$(uname -m)-linux-gnu
+INCLUDES=()
+[ -d "$MULTIARCH" ] && INCLUDES+=(-I"$MULTIARCH")
+clang -O2 -g -Wall -Werror -target bpf -D__TARGET_ARCH_"$ARCH" "${INCLUDES[@]}" -c bpf/kubestale.bpf.c -o "$OUT"
 
 mountpoint -q /sys/fs/bpf || $SUDO mount -t bpf bpf /sys/fs/bpf
 $SUDO mkdir -p "$PIN"

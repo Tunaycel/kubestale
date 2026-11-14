@@ -82,6 +82,15 @@ if want toolchain; then
 	else
 		miss "libbpf headers" "install libbpf-dev"
 	fi
+	asm=""
+	for d in /usr/include "/usr/include/$(uname -m)-linux-gnu"; do
+		[ -r "$d/asm/types.h" ] && { asm=$d/asm; break; }
+	done
+	if [ -n "$asm" ]; then
+		pass "kernel UAPI headers (asm/types.h)" "$asm"
+	else
+		miss "kernel UAPI headers (asm/types.h)" "install linux-libc-dev"
+	fi
 fi
 
 if want cluster; then
