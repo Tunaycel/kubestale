@@ -76,10 +76,10 @@ Kernel 6.6.87.2 (WSL2), kind v0.33.0, kubelet v1.37.0, containerd 2.3.4.
 
 | Metric | Value |
 |---|---|
-| Verifier | accepted, 908 instructions processed |
+| Verifier | accepted, 911 instructions processed |
 | Stack | 32 bytes |
-| Attachment | `fexit/do_filp_open` |
-| Cost per `open`, nothing watched | 81–156 ns mean across runs (shared WSL2 host, so it varies with load) |
+| Attachment | `fexit/security_file_open` |
+| Cost per `open`, nothing watched | 82 ns mean (shared WSL2 host, so it varies with load) |
 
 **End-to-end suite** (`make e2e`): 12 of 12 scenarios pass.
 

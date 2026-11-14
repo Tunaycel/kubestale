@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify-bpf.sh compiles bpf/kubestale.bpf.c, loads it through the running
-# kernel's verifier, attaches it to fexit/do_filp_open and measures it on a
+# kernel's verifier, attaches it to fexit/security_file_open and measures it on a
 # burst of real opens. Everything it loads is removed on exit.
 #
 # It answers three questions with evidence from the kernel itself:
@@ -74,7 +74,7 @@ rm -f "$tmp"
 
 read -r t1 c1 < <(counters)
 runs=$((c1 - c0))
-echo "attach    fexit/do_filp_open, prog id $id"
+echo "attach    fexit/security_file_open, prog id $id"
 echo "measure   $runs invocations during $OPENS opens (includes the rest of the system)"
 if [ "$runs" -gt 0 ]; then
 	echo "cost      $(((t1 - t0) / runs)) ns mean per open, empty watch map"

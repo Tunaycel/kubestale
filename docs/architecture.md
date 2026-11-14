@@ -62,9 +62,13 @@ before the tool started is still visible.
 
 ### Layer 1: eBPF open tracing
 
-One program on `fexit/do_filp_open`. Filters run in the kernel, cheapest first:
+One program on `fexit/security_file_open`, the LSM hook every open passes once the file is set
+up. The LSM interface keeps its signature across kernels; VFS internals do not: the first design
+attached to `do_filp_open`, which is absent from the BTF of Linux 7.0 (found by CI on the GitHub
+runner). Filters run in the kernel, cheapest first:
 
-1. `ret` is not an error pointer, and `f_mode & FMODE_READ` (drops `O_PATH` and write-only opens).
+1. The hook returned 0 (the open was allowed) and `f_mode & FMODE_READ` (drops write-only opens;
+   `O_PATH` opens never reach the hook).
 2. `(f_inode->i_sb->s_dev, task->nsproxy->mnt_ns->ns.inum)` is a key of the `watches` map. The
    mount namespace ties the key to the container; the map value holds the container's init TGID
    for step 3. How much the device narrows depends on the volume type (measured on kubelet 1.37):
@@ -170,7 +174,7 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
 - cgroup v1 and v2 both work: no cgroup ID is used.
 
 Measured cost of the Layer 1 program on kernel 6.6 (`hack/verify-bpf.sh`): the verifier processes
-908 instructions with a 32-byte stack, and the program adds 81–156 ns per `open` system-wide while
+911 instructions with a 32-byte stack, and the program adds about 82 ns per `open` system-wide while
 no volume is watched. See [development.md](development.md#measured-results).
 
 ## 7. Known limits
@@ -180,7 +184,6 @@ no volume is watched. See [development.md](development.md#measured-results).
   CRI, never from "PID 1 of the namespace".
 - An app that reads a value only when it needs it (a new database connection) can be correct and
   still show `NOT_OPENED_WITHIN_WINDOW`. The window is configurable and the verdict says so.
-- `open_by_handle_at` does not pass through `do_filp_open`.
 
 ## 8. Adversarial test matrix
 

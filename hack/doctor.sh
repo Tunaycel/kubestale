@@ -68,6 +68,18 @@ if want kernel; then
 		else
 			warn "bpffs" "not mounted; hack/verify-bpf.sh mounts it"
 		fi
+		# The program attaches to this function; it must be in the running
+		# kernel's BTF (CONFIG_SECURITY=y), whatever the kernel version.
+		hook=security_file_open
+		sudo=""
+		[ "$(id -u)" -eq 0 ] || ! sudo -n true 2>/dev/null || sudo="sudo -n"
+		if ! command -v bpftool >/dev/null 2>&1 || [ ! -r /sys/kernel/btf/vmlinux ]; then
+			warn "attach point $hook" "needs bpftool and BTF to check"
+		elif $sudo bpftool btf dump file /sys/kernel/btf/vmlinux format raw 2>/dev/null | grep -E "FUNC '$hook' " >/dev/null; then
+			pass "attach point $hook" "in kernel BTF"
+		else
+			miss "attach point $hook" "absent from kernel BTF"
+		fi
 	fi
 fi
 
