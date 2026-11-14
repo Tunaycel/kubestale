@@ -1,0 +1,56 @@
+// Package verdict is the only place verdicts are decided. Every path that
+// lacks an observation ends in INCONCLUSIVE.
+package verdict
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/Tunaycel/kubestale/pkg/kubestale"
+)
+
+// Decide returns the verdict and its reason for the given evidence.
+func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
+	if e.SubPath {
+		return kubestale.NotUpdatable, "the file is a subPath mount, which the kubelet never updates"
+	}
+	if e.Immutable {
+		return kubestale.NotUpdatable, "the Secret or ConfigMap is immutable, so the kubelet never updates it"
+	}
+	if e.ContainerRestarted {
+		return kubestale.Inconclusive, "the container restarted during the run; its new processes read the file at startup"
+	}
+
+	// Positive evidence stands even when another part of the run failed.
+	if len(e.Opens) > 0 {
+		r := fmt.Sprintf("%s (pid %d) opened the current revision", e.Opens[0].Comm, e.Opens[0].PID)
+		if len(e.HeldOld) > 0 {
+			r += fmt.Sprintf("; %d descriptor(s) still hold a deleted revision", len(e.HeldOld))
+		}
+		return kubestale.OpenedNewRevision, r
+	}
+	if len(e.HeldOld) > 0 {
+		h := e.HeldOld[0]
+		return kubestale.HoldsOldRevision, fmt.Sprintf("pid %d holds a deleted revision open on fd %d: %s", h.PID, h.FD, h.Path)
+	}
+
+	if len(e.Errors) > 0 {
+		return kubestale.Inconclusive, "not observed: " + strings.Join(e.Errors, "; ")
+	}
+
+	if !e.Layer1Ran {
+		return kubestale.NoOldRevisionHeld, "no process of the container holds a deleted revision open; this does not show that the current one was read"
+	}
+
+	switch {
+	case !e.RotationObserved:
+		return kubestale.Inconclusive, "no rotation of the volume was observed in the window"
+	case !e.KeyChanged:
+		return kubestale.NoChange, "the volume rotated but the watched key's content did not change"
+	case !e.ArmedBeforeRotation:
+		return kubestale.Inconclusive, "the rotation happened before the observer was armed"
+	case e.DroppedEvents > 0:
+		return kubestale.Inconclusive, fmt.Sprintf("%d event(s) were lost in the window", e.DroppedEvents)
+	}
+	return kubestale.NotOpenedWithinWindow, "no process of the container opened the current revision within the window"
+}
