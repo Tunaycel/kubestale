@@ -1,0 +1,59 @@
+package kubestale
+
+// Report is the JSON document every mode produces.
+type Report struct {
+	Verdict  Verdict  `json:"verdict"`
+	Reason   string   `json:"reason"`
+	Target   Target   `json:"target"`
+	Evidence Evidence `json:"evidence"`
+}
+
+// Target names the file under test. PID is the host PID of the container's
+// init process; MountPath is the volume's path inside the container.
+type Target struct {
+	Namespace string `json:"namespace,omitempty"`
+	Pod       string `json:"pod,omitempty"`
+	Container string `json:"container,omitempty"`
+	PID       int    `json:"pid"`
+	MountPath string `json:"mount_path"`
+	Key       string `json:"key,omitempty"`
+}
+
+// Evidence is everything a verdict was decided from. A field the run did not
+// observe stays at its zero value and is named in the report's reason.
+type Evidence struct {
+	// Volume.
+	Device    string `json:"device,omitempty"` // major:minor from mountinfo
+	FSType    string `json:"fs_type,omitempty"`
+	SubPath   bool   `json:"sub_path"`
+	Immutable bool   `json:"immutable"`
+
+	// Layer 0: procfs scan.
+	HeldOld []HeldFile `json:"held_old,omitempty"`
+
+	// Layer 1: eBPF open tracing.
+	Layer1Ran           bool   `json:"layer1_ran"`
+	ArmedBeforeRotation bool   `json:"armed_before_rotation"`
+	RotationObserved    bool   `json:"rotation_observed"`
+	KeyChanged          bool   `json:"key_changed"`
+	Opens               []Open `json:"opens,omitempty"`
+	DroppedEvents       uint64 `json:"dropped_events"`
+
+	// Run problems. Any of them keeps a negative verdict from being reported.
+	ContainerRestarted bool     `json:"container_restarted"`
+	Errors             []string `json:"errors,omitempty"`
+}
+
+// HeldFile is an open descriptor whose file was deleted.
+type HeldFile struct {
+	PID  int    `json:"pid"`
+	FD   int    `json:"fd"`
+	Path string `json:"path"`
+}
+
+// Open is one observed open of the current revision.
+type Open struct {
+	PID       uint32 `json:"pid"`
+	Comm      string `json:"comm"`
+	LatencyMs int64  `json:"latency_ms"`
+}
