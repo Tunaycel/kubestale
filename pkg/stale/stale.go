@@ -56,7 +56,8 @@ func Scan(target kubestale.Target, opt Options) kubestale.Report {
 	if !ok || m.MountPoint == "/" {
 		return fail("%s is not a mount in pid %d's namespace", target.MountPath, target.PID)
 	}
-	ev.Device, ev.FSType, ev.SubPath = m.Device(), m.FSType, m.IsSubPath()
+	ev.Device, ev.FSType = m.Device(), m.FSType
+	ev.PinnedRevision, ev.PinnedRevisionDeleted, ev.SubPath = m.PinnedRevision()
 
 	ns, err := procfs.MountNS(opt.FS, opt.ProcRoot, target.PID)
 	if err != nil {

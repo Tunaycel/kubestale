@@ -5,14 +5,20 @@ import (
 	"testing"
 )
 
-// Lines shaped like a container on a kind node: rootfs, a Secret volume
-// (tmpfs), a projected token volume (tmpfs) and a subPath file mount.
-const sample = `1270 1105 0:180 / / rw,relatime master:400 - overlay overlay rw,lowerdir=/l
-1271 1270 0:183 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw
-1290 1270 0:69 / /etc/secret rw,relatime - tmpfs tmpfs rw,size=8000k
-1291 1270 0:70 / /var/run/secrets/kubernetes.io/serviceaccount ro,relatime - tmpfs tmpfs rw
-1292 1270 254:1 /var/lib/kubelet/pods/u1/volume-subpaths/cfg/app/0 /etc/app/app.yaml ro,relatime - ext4 /dev/vda1 rw
-1293 1270 0:71 / /mnt/with\040space rw - tmpfs tmpfs rw
+// Lines captured from containers on a kind v0.33 node (kubelet v1.37.0,
+// containerd 2.3.4, kernel 6.6): the rootfs, a Secret volume (tmpfs), the
+// projected ServiceAccount token (tmpfs), a Secret key mounted by subPath
+// after a rotation deleted its revision, a ConfigMap volume (node disk) and a
+// ConfigMap key mounted by subPath (volume and pod IDs shortened). The last
+// line is synthetic and covers the
+// octal escapes the kernel writes for spaces.
+const sample = `4798 4535 0:603 / / rw,relatime shared:599 - overlay overlay rw,lowerdir=/l
+5848 5840 0:856 / /etc/secret ro,relatime - tmpfs tmpfs rw,size=16233636k,noswap
+5964 5950 0:885 / /var/run/secrets/kubernetes.io/serviceaccount ro,relatime - tmpfs tmpfs rw,size=16233636k,noswap
+5963 5950 0:863 /..2026_11_14_15_56_18.1452380136/password//deleted /etc/app/password ro,relatime - tmpfs tmpfs rw,size=16233636k,noswap
+6054 6046 8:80 /data/docker/volumes/4a83/_data/lib/kubelet/pods/bc04/volumes/kubernetes.io~configmap/cfg /etc/cfg ro,relatime - ext4 /dev/sdf rw
+6061 6046 8:80 /data/docker/volumes/4a83/_data/lib/kubelet/pods/bc04/volumes/kubernetes.io~configmap/cfg/..2026_11_14_15_58_39.2322309457/app.yaml /etc/one/app.yaml ro,relatime - ext4 /dev/sdf rw
+6070 6046 0:71 / /mnt/with\040space rw - tmpfs tmpfs rw
 `
 
 func TestParseMountinfo(t *testing.T) {
@@ -20,24 +26,51 @@ func TestParseMountinfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ms) != 6 {
-		t.Fatalf("got %d mounts, want 6", len(ms))
+	if len(ms) != 7 {
+		t.Fatalf("got %d mounts, want 7", len(ms))
 	}
-	s := ms[2]
-	if s.MountPoint != "/etc/secret" || s.FSType != "tmpfs" || s.Device() != "0:69" {
+	s := ms[1]
+	if s.MountPoint != "/etc/secret" || s.FSType != "tmpfs" || s.Device() != "0:856" {
 		t.Fatalf("secret mount parsed as %+v", s)
 	}
-	if s.KernelDev() != 69 {
-		t.Fatalf("KernelDev = %d, want 69", s.KernelDev())
+	if s.KernelDev() != 856 {
+		t.Fatalf("KernelDev = %d, want 856", s.KernelDev())
 	}
-	if ms[4].KernelDev() != 254<<20|1 {
-		t.Fatalf("KernelDev of 254:1 = %d", ms[4].KernelDev())
+	if ms[4].KernelDev() != 8<<20|80 {
+		t.Fatalf("KernelDev of 8:80 = %d", ms[4].KernelDev())
 	}
-	if ms[5].MountPoint != "/mnt/with space" {
-		t.Fatalf("escape not decoded: %q", ms[5].MountPoint)
+	if ms[6].MountPoint != "/mnt/with space" {
+		t.Fatalf("escape not decoded: %q", ms[6].MountPoint)
 	}
-	if s.IsSubPath() || !ms[4].IsSubPath() {
-		t.Fatal("subPath detection wrong")
+}
+
+func TestPinnedRevision(t *testing.T) {
+	ms, _ := ParseMountinfo(strings.NewReader(sample))
+	cases := []struct {
+		i       int
+		rev     string
+		deleted bool
+		subPath bool
+	}{
+		{0, "", false, false}, // rootfs
+		{1, "", false, false}, // Secret volume
+		{2, "", false, false}, // projected token
+		{3, "..2026_11_14_15_56_18.1452380136", true, true},
+		{4, "", false, false}, // ConfigMap volume: root is the volume directory
+		{5, "..2026_11_14_15_58_39.2322309457", false, true},
+	}
+	for _, c := range cases {
+		m := ms[c.i]
+		rev, deleted, ok := m.PinnedRevision()
+		if rev != c.rev || deleted != c.deleted || ok != c.subPath || m.IsSubPath() != c.subPath {
+			t.Errorf("%s: PinnedRevision = (%q, %v, %v), want (%q, %v, %v)", m.MountPoint, rev, deleted, ok, c.rev, c.deleted, c.subPath)
+		}
+	}
+	// Names that only look like a revision are not one.
+	for _, root := range []string{"/..data/key", "/..2026_11_14/key", "/x..2026_11_14_15_56_18.1/key"} {
+		if (Mount{Root: root}).IsSubPath() {
+			t.Errorf("%q detected as a revision", root)
+		}
 	}
 }
 
@@ -55,7 +88,8 @@ func TestMountFor(t *testing.T) {
 		"/etc/secret":         "/etc/secret",
 		"/etc/secret/db-pass": "/etc/secret",
 		"/etc/secretive":      "/",
-		"/etc/app/app.yaml":   "/etc/app/app.yaml",
+		"/etc/app/password":   "/etc/app/password",
+		"/etc/cfg/app.yaml":   "/etc/cfg",
 		"/var/run/secrets/kubernetes.io/serviceaccount/token": "/var/run/secrets/kubernetes.io/serviceaccount",
 	}
 	for path, want := range cases {

@@ -32,7 +32,7 @@ func (f fakeFS) Readlink(n string) (string, error) {
 
 const mountinfo = `1 0 0:180 / / rw - overlay overlay rw
 2 1 0:69 / /etc/secret rw - tmpfs tmpfs rw
-3 1 254:1 /var/lib/kubelet/pods/u/volume-subpaths/c/app/0 /etc/app.yaml ro - ext4 /dev/vda1 rw
+3 1 0:863 /..2026_11_14_15_56_18.1452380136/password//deleted /etc/app/password ro,relatime - tmpfs tmpfs rw
 `
 
 func scan(t *testing.T, mount string, fds map[string]string) kubestale.Report {
@@ -58,7 +58,7 @@ func TestScan(t *testing.T) {
 	}{
 		{"holds old revision", "/etc/secret", map[string]string{"3": "/etc/secret/..2026_11_14_10_00_00.1/db (deleted)"}, kubestale.HoldsOldRevision},
 		{"holds current revision only", "/etc/secret", map[string]string{"3": "/etc/secret/..2026_11_14_11_00_00.2/db"}, kubestale.NoOldRevisionHeld},
-		{"subPath", "/etc/app.yaml", nil, kubestale.NotUpdatable},
+		{"subPath pinned to a deleted revision", "/etc/app/password", nil, kubestale.NotUpdatable},
 		{"not a mount", "/etc/missing", nil, kubestale.Inconclusive},
 	}
 	for _, c := range cases {
