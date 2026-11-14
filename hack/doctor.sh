@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# doctor.sh checks that this machine can build kubestale, load its eBPF
+# program and run the end-to-end suite. It reads the running kernel, not a
+# list of assumptions: every line is a probe.
+#
+# Exit status: 0 when every required check passes, 1 otherwise.
+set -uo pipefail
+
+fail=0
+row() { printf '  %-6s %-34s %s\n' "$1" "$2" "$3"; }
+pass() { row PASS "$1" "$2"; }
+warn() { row WARN "$1" "$2"; }
+miss() { row FAIL "$1" "$2"; fail=1; }
+
+# version_ge A B: true when version A >= B (dotted numeric).
+version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
+
+kconfig() {
+	local key=$1
+	if [ -r /proc/config.gz ]; then
+		zcat /proc/config.gz | grep -E "^${key}=" | cut -d= -f2
+	elif [ -r "/boot/config-$(uname -r)" ]; then
+		grep -E "^${key}=" "/boot/config-$(uname -r)" | cut -d= -f2
+	fi
+}
+
+echo "Kernel"
+if [ "$(uname -s)" != Linux ]; then
+	miss "operating system" "$(uname -s); eBPF and /proc need Linux"
+else
+	rel=$(uname -r)
+	base=${rel%%-*}
+	# 5.8: BPF ring buffer. fexit needs 5.5 and BTF needs 5.4, so 5.8 is the floor.
+	if version_ge "$base" 5.8; then pass "kernel >= 5.8" "$rel"; else miss "kernel >= 5.8" "$rel"; fi
+	if [ -r /sys/kernel/btf/vmlinux ]; then
+		pass "BTF (/sys/kernel/btf/vmlinux)" "$(stat -c %s /sys/kernel/btf/vmlinux) bytes"
+	else
+		miss "BTF (/sys/kernel/btf/vmlinux)" "absent; CO-RE relocations cannot resolve"
+	fi
+	for key in CONFIG_BPF_SYSCALL CONFIG_BPF_JIT CONFIG_DEBUG_INFO_BTF CONFIG_FUNCTION_TRACER CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS; do
+		v=$(kconfig "$key")
+		if [ "$v" = y ]; then
+			pass "$key" y
+		elif [ -z "$v" ] && [ ! -r /proc/config.gz ] && [ ! -r "/boot/config-$(uname -r)" ]; then
+			warn "$key" "kernel config not readable"
+		else
+			miss "$key" "${v:-not set}"
+		fi
+	done
+	if mountpoint -q /sys/fs/bpf 2>/dev/null; then
+		pass "bpffs" /sys/fs/bpf
+	else
+		warn "bpffs" "not mounted; hack/verify-bpf.sh mounts it"
+	fi
+fi
+
+echo "Toolchain"
+tool() {
+	local name=$1 min=$2 got=$3
+	if ! command -v "$name" >/dev/null 2>&1; then
+		miss "$name >= $min" "not installed"
+	elif version_ge "$got" "$min"; then
+		pass "$name >= $min" "$got"
+	else
+		miss "$name >= $min" "$got"
+	fi
+}
+tool go 1.24 "$(go env GOVERSION 2>/dev/null | sed 's/^go//')"
+tool clang 14 "$(clang -dumpversion 2>/dev/null)"
+tool make 4 "$(make --version 2>/dev/null | head -1 | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
+tool bpftool 7 "$(bpftool version 2>/dev/null | head -1 | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
+if [ -r /usr/include/bpf/bpf_helpers.h ]; then
+	pass "libbpf headers" /usr/include/bpf
+else
+	miss "libbpf headers" "install libbpf-dev"
+fi
+
+echo "Cluster"
+tool docker 24 "$(docker version --format '{{.Server.Version}}' 2>/dev/null)"
+tool kind 0.20 "$(kind version 2>/dev/null | grep -oE 'v[0-9]+(\.[0-9]+)+' | head -1 | tr -d v)"
+tool kubectl 1.28 "$(kubectl version --client -o json 2>/dev/null | grep -oE '"gitVersion": *"v[0-9.]+' | grep -oE '[0-9]+(\.[0-9]+)+')"
+
+if sudo -n true 2>/dev/null; then
+	pass "root for BPF load" "passwordless sudo"
+else
+	warn "root for BPF load" "verify-bpf.sh will prompt for sudo"
+fi
+
+echo
+if [ $fail -eq 0 ]; then echo "All required checks passed."; else echo "Some required checks failed."; fi
+exit $fail
