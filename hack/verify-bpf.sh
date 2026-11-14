@@ -48,8 +48,13 @@ $SUDO sysctl -qw kernel.bpf_stats_enabled=1
 
 log=$(mktemp)
 if ! $SUDO bpftool -d prog loadall "$OUT" "$PIN" autoattach 2>"$log"; then
-	echo "verifier  REJECTED on $(uname -r)"
-	grep -vE '^libbpf: ' "$log" | tail -30
+	# The failure can come from CO-RE relocation, attachment or the verifier;
+	# print what libbpf reported and the end of the verifier log.
+	echo "load      FAILED on $(uname -r)"
+	echo "--- libbpf errors"
+	grep -iE '^libbpf: .*(fail|error|err:|-[0-9]+$|not found|unknown|invalid)' "$log" | tail -20
+	echo "--- verifier log (end)"
+	grep -vE '^libbpf: |^from [0-9]+ to [0-9]+: safe$' "$log" | tail -40
 	rm -f "$log"
 	exit 1
 fi
