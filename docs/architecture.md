@@ -1,0 +1,189 @@
+# kubestale architecture
+
+> Working name. The project will be renamed before its first public release.
+
+## 1. Problem
+
+Kubernetes reports a Secret or ConfigMap update as done once the kubelet has written the new
+files into the pod's volume. Nothing checks whether the process in the container ever read them.
+
+A process that read its configuration at startup keeps the old value until it restarts. When it
+holds the old file open, it keeps reading the old inode, which the kubelet has already deleted.
+The pod stays `Running` and `Ready`, and the drift is silent until the old credential is revoked
+or the old certificate expires.
+
+Restarting on every change (Helm `checksum/config` annotations, Reloader) avoids the problem.
+This tool is for the cases where pods are deliberately not restarted: secrets rotated by
+External Secrets Operator, Vault or cert-manager, and applications that claim to hot-reload.
+
+## 2. What the tool claims, and what it does not
+
+The signal is file-level. It shows what a process did with the files, not what it does with the
+values.
+
+| It can show | It cannot show |
+|---|---|
+| A process still holds a deleted revision of the file open | That the app uses the value it holds |
+| No process of the container opened the current revision since it was written | That an app which opened the new file also parsed and applied it |
+| Which process opened the current revision, and when | How an app gets a value from a sidecar over a socket |
+
+Verdicts are named after what was observed, never after "adoption":
+
+| Verdict | Meaning |
+|---|---|
+| `OPENED_NEW_REVISION` | A process of the target container (excluding exec'd processes) opened the current revision for reading. |
+| `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open. |
+| `NO_OLD_REVISION_HELD` | Layer 0 only: no process holds a deleted revision open. It does not show that the current one was read. |
+| `NOT_OPENED_WITHIN_WINDOW` | The observer was armed before the rotation, lost no events, and saw no open of the current revision in the window. |
+| `NOT_UPDATABLE` | The file can never change in place: a `subPath` mount or an immutable Secret/ConfigMap. |
+| `NO_CHANGE` | The rotation did not change the watched key's content. |
+| `INCONCLUSIVE` | Anything the tool could not observe: lost events, a read error, an unresolved target, a rotation before the observer was armed, a restarted container. |
+| `UNSUPPORTED` | The kernel or node cannot run the requested layer. |
+
+**Rule:** what was not observed is never reported as a negative verdict. Every error path ends in
+`INCONCLUSIVE`.
+
+## 3. Layers
+
+Each layer works on its own. Higher layers add evidence; none is required by the ones below.
+
+```
+ Layer 0  procfs scan        no eBPF, any kernel   "who holds a deleted revision open"
+ Layer 1  eBPF open tracing  BTF + fexit           "who opened the current revision, and when"
+ Layer 2  behaviour probes   no privileges         "is the served TLS certificate the new one"
+```
+
+### Layer 0: procfs scan (first release)
+
+For every process of the target container, read `/proc/<pid>/fd/*` and keep descriptors whose
+link target is on the volume's device and ends in ` (deleted)`. A deleted revision held open is
+direct evidence of a stale reader, and the scan works after the fact, so a rotation that happened
+before the tool started is still visible.
+
+### Layer 1: eBPF open tracing
+
+One program on `fexit/do_filp_open`. Filters run in the kernel, cheapest first:
+
+1. `ret` is not an error pointer, and `f_mode & FMODE_READ` (drops `O_PATH` and write-only opens).
+2. `(f_inode->i_sb->s_dev, task->nsproxy->mnt_ns->ns.inum)` is a key of the `watches` map. Each
+   Secret and projected volume is its own tmpfs, so the device alone selects the volume and keeps
+   the ring buffer quiet; the mount namespace ties it to the container. The map value holds the
+   container's init TGID for step 3.
+3. The `real_parent` chain reaches the container's init process (its host TGID, from the CRI)
+   within 32 steps. `runc exec` processes (exec probes, `kubectl exec`) descend from the shim,
+   not from init, and are dropped.
+
+Matching events go to a ring buffer as `(ktime, ino, dev, tgid, comm, f_mode)`. User space
+buffers them and matches them against the revision's inode afterwards. The filter is armed
+**before** the rotation, so an application that reopens the file within microseconds of the
+kubelet's rename is not missed.
+
+The device is read from `/proc/<pid>/mountinfo` (field 3, `major:minor`), which is the kernel's
+`sb->s_dev`. No conversion from `stat()`'s `st_dev` is needed, and btrfs subvolumes do not
+mislead it.
+
+### Layer 2: behaviour probes (later)
+
+For TLS Secrets, connect to the container's port and compare the served certificate's serial with
+the one in the current revision. This is the only layer that proves the value is in use.
+
+## 4. Components
+
+```
+cmd/kubestale            CLI: scan, check, agent
+pkg/kubestale            public Go API: Target, Report, Verdict, Verifier
+internal/procfs        mountinfo, namespaces, fd scan            (Layer 0)
+internal/volume        AtomicWriter revision watcher, key hash
+internal/resolve       pod/container -> init PID via the CRI
+internal/observer      eBPF loader and ring buffer reader        (Layer 1, Linux)
+internal/verdict       evidence -> verdict, the only place verdicts are decided
+bpf/                   kernel program (C, CO-RE)
+test/e2e               kind scenarios: the adversarial matrix
+deploy/                DaemonSet for the agent mode
+```
+
+### Target resolution
+
+Input: namespace, pod, container, and either a Secret/ConfigMap name and key or a mount path.
+
+1. Read the pod spec: Secret name to volume name to `mountPath`; projected volumes list several
+   sources.
+2. Ask the CRI (`ContainerStatus`, verbose) for the init process's host PID.
+3. Read `/proc/<pid>/ns/mnt` and `/proc/<pid>/mountinfo`. The volume's mount gives its device and
+   tells whether it is a `subPath` (a file bind mount, which never updates).
+4. Watch the volume through `/proc/<pid>/root/<mountPath>`, never through the kubelet's directory,
+   whose root differs between distributions (k3s, MicroK8s).
+
+A container restart changes the init PID; it is detected and reported as `INCONCLUSIVE` with the
+restart named, never as a negative verdict.
+
+### Revision watcher
+
+The kubelet's AtomicWriter writes a new `..<timestamp>` directory, points `..data_tmp` at it and
+renames it over `..data`, then creates links for new keys and removes the old directory.
+
+- A `..data` rename alone is not a change of the watched key: a projected ServiceAccount token
+  rotates `..data` roughly every hour. The watcher compares a hash of the key's content before
+  and after.
+- A new key's link may appear after the rename; `stat` is retried for a short while.
+- fsnotify's error channel is drained; a queue overflow is `INCONCLUSIVE`.
+
+### Concurrency
+
+One ring buffer reader dispatches events to all running checks. The dropped-event counter is
+read at the start and end of each window, so one check's losses do not mark another
+`INCONCLUSIVE`.
+
+## 5. Modes
+
+| Mode | Use | Layers |
+|---|---|---|
+| `kubestale scan` | One-off scan of a node or pod: who holds deleted revisions | 0 |
+| `kubestale check` | Arm, wait for one rotation, report one verdict (CI) | 0, 1 |
+| `kubestale agent` | DaemonSet; every rotation of every watched volume; Prometheus metrics | 0, 1, (2) |
+
+Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` and
+`kubestale_revision_not_opened_seconds{...}`.
+
+## 6. Requirements
+
+- Layer 0: Linux, `hostPID`, read access to `/proc`. Root or `CAP_SYS_PTRACE` for other users'
+  processes.
+- Layer 1: kernel with BTF; `fexit` (x86_64 5.5+, arm64 about 6.0+); `CAP_BPF` and `CAP_PERFMON`,
+  in practice `CAP_SYS_ADMIN`. Without them, Layer 1 reports `UNSUPPORTED` and Layer 0 still runs.
+- cgroup v1 and v2 both work: no cgroup ID is used.
+
+## 7. Known limits
+
+- An app that opens the new file and rejects its content is `OPENED_NEW_REVISION`.
+- With `shareProcessNamespace: true` the pod's PID 1 is `pause`; the init PID must come from the
+  CRI, never from "PID 1 of the namespace".
+- An app that reads a value only when it needs it (a new database connection) can be correct and
+  still show `NOT_OPENED_WITHIN_WINDOW`. The window is configurable and the verdict says so.
+- `open_by_handle_at` does not pass through `do_filp_open`.
+
+## 8. Adversarial test matrix
+
+Every row is a kind scenario in `test/e2e`; a verdict change needs its row to pass.
+
+| # | Scenario | Expected |
+|---|---|---|
+| 1 | App reopens on inotify within microseconds of the rename | `OPENED_NEW_REVISION` |
+| 2 | App never rereads; an exec probe `cat`s the file | `NOT_OPENED_WITHIN_WINDOW` / `HOLDS_OLD_REVISION` |
+| 3 | App spawns a child that reads the file | `OPENED_NEW_REVISION` |
+| 4 | Projected volume, only the ServiceAccount token rotates | no check triggered |
+| 5 | Token file's inode number equals the target's | no false match |
+| 6 | `subPath` mount | `NOT_UPDATABLE` |
+| 7 | Rotation happened before the tool started | Layer 0 verdict, else `INCONCLUSIVE` |
+| 8 | Two checks on one container at once | both correct |
+| 9 | `shareProcessNamespace: true` | `OPENED_NEW_REVISION` for the app's own open |
+| 10 | Container restarts during the window | `INCONCLUSIVE`, restart named |
+| 11 | cgroup v1 node | works |
+| 12 | Kernel without fexit | Layer 1 `UNSUPPORTED`, Layer 0 runs |
+
+## 9. Roadmap
+
+1. **v0.1:** Layer 0 (`kubestale scan`), procfs and mountinfo, JSON report, scenarios 2, 6, 7.
+2. **v0.2:** Layer 1 (`kubestale check`), CRI resolution, scenarios 1, 3–5, 8–12.
+3. **v0.3:** agent mode, Prometheus metrics, DaemonSet.
+4. **Later:** Layer 2 TLS probe.

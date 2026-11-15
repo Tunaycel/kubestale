@@ -1,0 +1,51 @@
+# kubestale
+
+> Working name. Status: pre-alpha, nothing released.
+
+**Did the container pick up the rotated Secret?** Kubernetes reports a Secret or ConfigMap update
+as done once the kubelet has written the new files. kubestale looks at the processes in the
+container and reports whether they still hold the old revision open, or opened the new one.
+
+It is for pods that are deliberately not restarted on a change: secrets rotated by External
+Secrets Operator, Vault or cert-manager, and applications that claim to hot-reload.
+
+## What it shows, and what it does not
+
+The signal is file-level. kubestale shows which revision of a file a process holds or opened. It
+does not show what the application does with the value. See
+[docs/architecture.md](docs/architecture.md#2-what-the-tool-claims-and-what-it-does-not).
+
+| Layer | Needs | Answers |
+|---|---|---|
+| 0: procfs scan | Linux, `/proc` | Which processes hold a deleted revision open |
+| 1: eBPF (v0.2) | BTF, `fexit` | Which process opened the current revision, and when |
+| 2: TLS probe (later) | network access | Whether the served certificate is the new one |
+
+## Usage
+
+```bash
+# On the node, as root: does any process of the container hold an old revision?
+kubestale scan --pid <host pid of the container> --mount /etc/secret
+```
+
+Exit codes: 0 nothing stale found, 1 stale or non-updatable file, 2 usage error,
+3 inconclusive or unsupported.
+
+## As a library
+
+```go
+import (
+	"github.com/Tunaycel/kubestale/pkg/kubestale"
+	"github.com/Tunaycel/kubestale/pkg/stale"
+)
+
+rep := stale.Scan(kubestale.Target{PID: pid, MountPath: "/etc/secret"}, stale.Options{})
+```
+
+## Development
+
+```bash
+make test        # unit tests, any OS
+make generate    # bpf2go, needs Linux and clang
+make build
+```
