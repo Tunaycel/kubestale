@@ -27,6 +27,10 @@ type Evidence struct {
 	FSType    string `json:"fs_type,omitempty"`
 	SubPath   bool   `json:"sub_path"`
 	Immutable bool   `json:"immutable"`
+	// For a subPath: the AtomicWriter revision the mount is pinned to, and
+	// whether the kubelet has deleted it since (a later rotation happened).
+	PinnedRevision        string `json:"pinned_revision,omitempty"`
+	PinnedRevisionDeleted bool   `json:"pinned_revision_deleted,omitempty"`
 
 	// Layer 0: procfs scan.
 	HeldOld []HeldFile `json:"held_old,omitempty"`

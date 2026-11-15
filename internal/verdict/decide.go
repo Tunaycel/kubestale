@@ -12,6 +12,9 @@ import (
 // Decide returns the verdict and its reason for the given evidence.
 func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	if e.SubPath {
+		if e.PinnedRevisionDeleted {
+			return kubestale.NotUpdatable, fmt.Sprintf("the file is a subPath mount pinned to revision %s, which a later rotation deleted; the container reads stale content", e.PinnedRevision)
+		}
 		return kubestale.NotUpdatable, "the file is a subPath mount, which the kubelet never updates"
 	}
 	if e.Immutable {

@@ -1,4 +1,5 @@
-# kubestale CI.
+# kubestale CI. Every job runs against real components: the runner's own kernel verifies and
+# attaches the eBPF program, and a kind cluster with a real kubelet rotates real volumes.
 #
 # Security: runs on pull_request, never pull_request_target; the token is read-only; no secrets,
 # no caches; actions are pinned by commit SHA; downloaded tools are pinned by version and checksum.
@@ -45,3 +46,91 @@ jobs:
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+  bpf:
+    # Loads the program into the runner's kernel; a verifier rejection fails the job.
+    name: eBPF verify (runner kernel)
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang, libbpf and bpftool
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang llvm libbpf-dev
+          # bpftool ships in its own package on newer releases and in linux-tools elsewhere.
+          sudo apt-get install -y -qq bpftool \
+            || sudo apt-get install -y -qq "linux-tools-$(uname -r)" linux-tools-common
+          command -v bpftool || {
+            # linux-tools installs a versioned binary; expose it on PATH.
+            bin=$(ls /usr/lib/linux-tools/*/bpftool | head -1)
+            sudo ln -sf "$bin" /usr/local/bin/bpftool
+          }
+
+      - name: Kernel and toolchain
+        run: ./hack/doctor.sh kernel toolchain
+
+      - name: Verify, attach and measure
+        run: ./hack/verify-bpf.sh | tee "$RUNNER_TEMP/bpf.txt"
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "### eBPF on $(uname -r)"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/bpf.txt" 2>/dev/null || echo "no results"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    name: e2e (kind)
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      KIND_VERSION: v0.33.0
+      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KUBECTL_VERSION: v1.37.1
+      KUBECTL_SHA256: 65691ff77eb6fa44c908b77a1082c9f092c3b9733b5cefabec0d1104890e21a8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install kind and kubectl
+        run: |
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSLo "$bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/$KIND_VERSION/kind-linux-amd64"
+          echo "$KIND_SHA256  $bin/kind" | sha256sum -c -
+          curl -fsSLo "$bin/kubectl" "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl"
+          echo "$KUBECTL_SHA256  $bin/kubectl" | sha256sum -c -
+          chmod +x "$bin/kind" "$bin/kubectl"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Cluster tools
+        run: ./hack/doctor.sh cluster
+
+      - name: Scenarios E01-E12
+        run: ./test/e2e/run.sh | tee "$RUNNER_TEMP/e2e.txt"
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "### End-to-end, real kind cluster"
+            echo
+            echo '```'
+            grep -E '^(PASS|FAIL)|passed|node v|kubelet applied' "$RUNNER_TEMP/e2e.txt" 2>/dev/null || echo "no results"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

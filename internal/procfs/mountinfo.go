@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -27,10 +28,40 @@ func (m Mount) KernelDev() uint32 { return m.Major<<20 | m.Minor }
 // Device is the device as mountinfo prints it.
 func (m Mount) Device() string { return fmt.Sprintf("%d:%d", m.Major, m.Minor) }
 
-// IsSubPath reports whether the mount is a kubelet subPath bind mount. The
-// kubelet bind-mounts subPaths from its volume-subpaths directory and never
-// updates them.
-func (m Mount) IsSubPath() bool { return strings.Contains(m.Root, "/volume-subpaths/") }
+// revisionDir matches the directory name the kubelet's AtomicWriter gives each
+// revision of a Secret, ConfigMap, projected or downward API volume, for
+// example ..2026_11_14_15_56_18.1452380136.
+var revisionDir = regexp.MustCompile(`^\.\.\d{4}(_\d{2}){5}\.\d+$`)
+
+// deletedRoot is what the kernel appends to a mount's root when the dentry
+// the mount was bound to has been unlinked.
+const deletedRoot = "//deleted"
+
+// PinnedRevision reports the AtomicWriter revision a mount is bound to, and
+// whether that revision has since been deleted.
+//
+// A whole volume is mounted at its root, so its root names no revision. For a
+// subPath the kubelet resolves the key's symlinks (key -> ..data/key ->
+// ..<timestamp>/key) and bind-mounts the resolved file, so the mount's root
+// runs through one revision directory and stays there: the kubelet never
+// updates a subPath. Observed on kubelet 1.37 for both tmpfs (Secret) and
+// node-disk (ConfigMap) volumes.
+func (m Mount) PinnedRevision() (rev string, deleted, ok bool) {
+	root, deleted := strings.CutSuffix(m.Root, deletedRoot)
+	for _, seg := range strings.Split(root, "/") {
+		if revisionDir.MatchString(seg) {
+			return seg, deleted, true
+		}
+	}
+	return "", false, false
+}
+
+// IsSubPath reports whether the mount is a kubelet subPath of an
+// AtomicWriter volume, which the kubelet never updates.
+func (m Mount) IsSubPath() bool {
+	_, _, ok := m.PinnedRevision()
+	return ok
+}
 
 // ParseMountinfo parses the contents of /proc/<pid>/mountinfo.
 func ParseMountinfo(r io.Reader) ([]Mount, error) {

@@ -15,7 +15,6 @@
 
 char __license[] SEC("license") = "Dual MIT/GPL";
 
-#define MAX_ERRNO     4095UL
 #define FMODE_READ    0x1
 #define MAX_ANCESTORS 32
 
@@ -38,8 +37,6 @@ struct file {
 	struct inode *f_inode;
 	unsigned int f_mode;
 } __attribute__((preserve_access_index));
-struct filename;
-struct open_flags;
 
 // One entry per (volume, container): a pod's volume is mounted in each of
 // its containers, with the same device and different mount namespaces.
@@ -103,18 +100,25 @@ static __always_inline int descends_from(struct task_struct *task, __u32 init_tg
 	return 0;
 }
 
-SEC("fexit/do_filp_open")
-int BPF_PROG(on_open, int dfd, struct filename *pathname,
-	     const struct open_flags *op, struct file *ret)
+/*
+ * security_file_open() is the LSM hook every open passes through once the
+ * file is set up (do_dentry_open). It is the attachment point because its
+ * signature is part of the LSM interface and stays stable across kernels,
+ * where VFS internals do not: do_filp_open() is absent from the BTF of
+ * Linux 7.0. It also covers open_by_handle_at(), and O_PATH opens never
+ * reach it. fexit sees its return value, so denied opens are skipped.
+ */
+SEC("fexit/security_file_open")
+int BPF_PROG(on_open, struct file *file, int ret)
 {
-	if (!ret || (unsigned long)ret >= (unsigned long)-MAX_ERRNO)
+	if (ret != 0 || !file)
 		return 0;
 
-	__u32 f_mode = BPF_CORE_READ(ret, f_mode);
+	__u32 f_mode = BPF_CORE_READ(file, f_mode);
 	if (!(f_mode & FMODE_READ))
 		return 0;
 
-	struct inode *inode = BPF_CORE_READ(ret, f_inode);
+	struct inode *inode = BPF_CORE_READ(file, f_inode);
 	if (!inode)
 		return 0;
 
