@@ -1,0 +1,117 @@
+# Workloads for the Layer 0 end-to-end suite. Every pod mounts the same
+# Secret; they differ only in how they read it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kubestale-e2e
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secret
+  namespace: kubestale-e2e
+stringData:
+  password: revision-1
+---
+# Reads the file once at startup and keeps the descriptor, like an
+# application that loads a certificate and never reloads it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: holder
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "exec 3</etc/secret/password && exec sleep 2147483647"]
+      volumeMounts:
+        - { name: secret, mountPath: /etc/secret, readOnly: true }
+  volumes:
+    - name: secret
+      secret: { secretName: app-secret }
+---
+# Reopens the file every two seconds and holds nothing between reads.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rereader
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "while true; do cat /etc/secret/password >/dev/null; sleep 2; done"]
+      volumeMounts:
+        - { name: secret, mountPath: /etc/secret, readOnly: true }
+  volumes:
+    - name: secret
+      secret: { secretName: app-secret }
+---
+# Mounts one key through subPath. The kubelet never updates such a file.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: subpath
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sleep", "2147483647"]
+      volumeMounts:
+        - { name: secret, mountPath: /etc/app/password, subPath: password, readOnly: true }
+  volumes:
+    - name: secret
+      secret: { secretName: app-secret }
+---
+# ConfigMap volumes are not tmpfs: the kubelet writes them to the node's disk.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: kubestale-e2e
+data:
+  app.yaml: "revision: 1"
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cfg-holder
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "exec 3</etc/cfg/app.yaml && exec sleep 2147483647"]
+      volumeMounts:
+        - { name: cfg, mountPath: /etc/cfg, readOnly: true }
+        - { name: cfg, mountPath: /etc/one/app.yaml, subPath: app.yaml, readOnly: true }
+  volumes:
+    - name: cfg
+      configMap: { name: app-config }
+---
+# A projected volume combining both sources: one tmpfs, one AtomicWriter.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: projected-holder
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "exec 3</etc/bundle/password && exec sleep 2147483647"]
+      volumeMounts:
+        - { name: bundle, mountPath: /etc/bundle, readOnly: true }
+  volumes:
+    - name: bundle
+      projected:
+        sources:
+          - secret: { name: app-secret }
+          - configMap: { name: app-config }

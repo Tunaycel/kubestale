@@ -1,0 +1,24 @@
+# kubestale container image.
+#
+# The binary is static (CGO disabled), so the runtime image carries nothing
+# else: no shell, no package manager. The scanner reads other processes'
+# /proc entries, so it runs as root in a hostPID pod with CAP_SYS_PTRACE as its
+# only capability; see the scan pod in test/e2e/run.sh.
+
+# Base images are pinned by digest; bump them deliberately.
+ARG GO_IMAGE=golang:1.27.2@sha256:820153096fda4de6ac1b7194d12e416b7dd8f4e9a33d17e0345b111b945162d8
+ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2
+
+FROM ${GO_IMAGE} AS build
+WORKDIR /src
+COPY go.mod ./
+RUN go mod download
+COPY . .
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+	-ldflags "-s -w -X main.version=${VERSION}" \
+	-o /out/kubestale ./cmd/kubestale
+
+FROM ${RUNTIME_IMAGE}
+COPY --from=build /out/kubestale /kubestale
+ENTRYPOINT ["/kubestale"]

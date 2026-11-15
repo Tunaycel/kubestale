@@ -1,0 +1,118 @@
+# Development environment
+
+kubestale is tested against real components only: a real kernel verifier, a real kubelet
+writing real volumes, a real rotation. Nothing in the suite simulates the kernel or Kubernetes.
+Unit tests use mountinfo lines captured from a running cluster.
+
+## Requirements
+
+`make doctor` probes the machine and prints one line per requirement.
+
+| Area | Requirement | Why | Verified with |
+|---|---|---|---|
+| Kernel | Linux 5.8+ | BPF ring buffer (5.8), `fexit` (5.5), BTF (5.4) | 6.6.87 (WSL2) |
+| Kernel | `/sys/kernel/btf/vmlinux` | CO-RE relocations resolve against the running kernel | 6.0 MB BTF |
+| Kernel | `CONFIG_BPF_SYSCALL`, `CONFIG_BPF_JIT`, `CONFIG_DEBUG_INFO_BTF` | load and JIT the program | `y` |
+| Kernel | `CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS` | BPF trampoline behind `fexit` | `y` |
+| Toolchain | Go 1.26+ | module language version; the oldest Go release still receiving security fixes | 1.26.8 (Linux), 1.27 (Windows) |
+| Toolchain | clang 14+ with the BPF target | compiles `bpf/kubestale.bpf.c` | 21.1.8 |
+| Toolchain | libbpf headers (`libbpf-dev`) | `bpf_helpers.h`, `bpf_tracing.h`, `bpf_core_read.h` | Ubuntu 26.04 package |
+| Toolchain | bpftool 7+ | verifier log, attach, run-time statistics | 7.7.0 |
+| Cluster | Docker 24+, kind 0.20+, kubectl 1.28+ | end-to-end suite | 29.0.1, 0.33.0, 1.37 |
+| Cluster | node image | real kubelet and containerd | kindest/node v1.37.0, containerd 2.3.4 |
+
+On Windows, everything Linux-side runs in WSL2 (Ubuntu); Docker Desktop provides the cluster.
+On Ubuntu:
+
+```bash
+sudo apt-get install -y golang-go clang llvm libbpf-dev bpftool make
+```
+
+## Libraries
+
+The module has no third-party dependency today. Each library below enters with the code that
+uses it, never ahead of it, so `go.mod` always matches what the binary links.
+
+| Library | Enters in | Used for | Why this one |
+|---|---|---|---|
+| Go standard library | v0.1 | `/proc` parsing, CLI, JSON | Layer 0 needs nothing else |
+| `github.com/cilium/ebpf` | v0.2 | load the CO-RE object, attach `fexit`, read the ring buffer; `bpf2go` embeds the object | pure Go, no cgo or libbpf at run time; used by Cilium, Tetragon and Inspektor Gadget |
+| `k8s.io/cri-api` + `google.golang.org/grpc` | v0.2 | `ContainerStatus` (verbose) for the init PID and restart count | the kubelet's own runtime interface; works with containerd and CRI-O |
+| `k8s.io/client-go` | v0.2 | pod spec to volume to `mountPath`; Secret `immutable` flag | the reference client |
+| `k8s.io/cli-runtime` | v0.2 | `--context`, `-n` and resource arguments for `kubectl stale` | the flags every kubectl plugin shares |
+| `golang.org/x/sys/unix` | v0.2 | inotify on `/proc/<pid>/root/<mountPath>`, `IN_Q_OVERFLOW` | direct access to queue overflow, which must map to `INCONCLUSIVE` |
+| `github.com/prometheus/client_golang` | v0.3 | agent metrics | the standard exposition library |
+
+## Make targets
+
+| Target | What it does | Needs |
+|---|---|---|
+| `make test` | `go vet` and unit tests | Go |
+| `make doctor` | probes kernel, toolchain and cluster tools | Linux |
+| `make verify-bpf` | compiles the eBPF program, loads it through the verifier, attaches it, measures it, unloads it | Linux, root |
+| `make image` | builds the container image (static binary on distroless, digest-pinned bases) | Docker |
+| `make e2e` | creates a kind cluster, runs every scenario, deletes the cluster (`KEEP=1` keeps it) | Docker, kind |
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`:
+
+| Job | Runs | Proves |
+|---|---|---|
+| `vet, test, govulncheck` | `gofmt`, `go vet`, `go test -race`, `govulncheck` | the code builds, is race-free under test and calls no known-vulnerable code |
+| `eBPF verify (runner kernel)` | `hack/doctor.sh kernel toolchain`, `hack/verify-bpf.sh` | the program passes the verifier and attaches on the runner's kernel, a second kernel besides the development one |
+| `e2e (kind)` | `hack/doctor.sh cluster`, `test/e2e/run.sh` | scenarios E01–E12 on a fresh cluster |
+
+The workflow follows the same rules as the rest of the repository: `pull_request` only (never
+`pull_request_target`), a read-only token, no secrets and no caches, actions pinned by commit
+SHA, and kind and kubectl pinned by version and SHA-256. It passes `actionlint` and `zizmor`
+with no findings.
+
+## Measured results
+
+Kernel 6.6.87.2 (WSL2), kind v0.33.0, kubelet v1.37.0, containerd 2.3.4.
+
+**eBPF program** (`make verify-bpf`, 20 000 opens), the same object source on two kernels:
+
+| Metric | Linux 6.6.87 (WSL2, clang 21) | Linux 7.0.0-azure (CI runner, clang 18) |
+|---|---|---|
+| Attach point in BTF | `security_file_open` present | `security_file_open` present |
+| Verifier | accepted, 911 instructions | accepted, 1038 instructions |
+| Stack | 32 bytes | 40 bytes |
+| Invocations per open | 1.01 | 1.02 |
+| Cost per `open`, nothing watched | 82 ns mean | 300 ns mean |
+
+Both hosts are shared virtual machines, so the cost is an upper bound that varies with load; the
+instruction count differs because each kernel's CO-RE relocations and verifier differ.
+
+**End-to-end suite** (`make e2e`): 12 of 12 scenarios pass, locally and on the CI runner.
+
+| ID | Scenario | Verdict | Exit |
+|---|---|---|---|
+| E01 | Secret holder before rotation | `NO_OLD_REVISION_HELD` | 0 |
+| E02 | Secret key mounted by subPath | `NOT_UPDATABLE` | 1 |
+| E03 | path that is not a mount | `INCONCLUSIVE` | 3 |
+| E04 | ConfigMap holder before rotation | `NO_OLD_REVISION_HELD` | 0 |
+| E05 | ConfigMap key mounted by subPath | `NOT_UPDATABLE` | 1 |
+| E06 | projected (Secret + ConfigMap) holder before rotation | `NO_OLD_REVISION_HELD` | 0 |
+| E07 | Secret holder after rotation | `HOLDS_OLD_REVISION` | 1 |
+| E08 | process that rereads, after rotation | `NO_OLD_REVISION_HELD` | 0 |
+| E09 | ConfigMap holder after rotation | `HOLDS_OLD_REVISION` | 1 |
+| E10 | projected holder after rotation | `HOLDS_OLD_REVISION` | 1 |
+| E11 | Secret subPath after rotation | `NOT_UPDATABLE`, pinned revision deleted | 1 |
+| E12 | scanner without `CAP_SYS_PTRACE` | `INCONCLUSIVE` | 3 |
+
+The kubelet applied the rotation 39 to 75 seconds after the API update in these runs; the suite
+waits up to `TIMEOUT` (180 s) and fails if it does not.
+
+## What the real cluster corrected
+
+Running against a real kubelet changed three assumptions in the design:
+
+1. **subPath detection.** The first rule looked for `/volume-subpaths/` in the mount's root.
+   That path exists only on the node; inside the container the root is the file in a revision
+   directory (`/..2026_11_14_15_56_18.1452380136/password`). The rule now matches the revision
+   directory, and reads the kernel's `//deleted` marker to report a pin to a deleted revision.
+2. **ConfigMap volumes are not tmpfs.** They live on the node's disk, so the eBPF device key is
+   coarser for them; see [architecture.md](architecture.md#layer-1-ebpf-open-tracing).
+3. **Privilege.** The scanner needs `CAP_SYS_PTRACE` only, not a privileged container.
