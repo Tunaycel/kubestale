@@ -37,6 +37,10 @@ func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 		return kubestale.HoldsOldRevision, fmt.Sprintf("pid %d holds a deleted revision open on fd %d: %s", h.PID, h.FD, h.Path)
 	}
 
+	if e.Layer1Unsupported != "" {
+		return kubestale.Unsupported, "Layer 1 cannot run on this node (" + e.Layer1Unsupported + "); Layer 0 found no deleted revision held open"
+	}
+
 	if len(e.Errors) > 0 {
 		return kubestale.Inconclusive, "not observed: " + strings.Join(e.Errors, "; ")
 	}

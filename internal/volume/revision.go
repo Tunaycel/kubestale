@@ -2,8 +2,8 @@
 // Secret or ConfigMap: ..data is a link to the current ..<timestamp>
 // directory, swapped with one rename.
 //
-// The watcher (v0.2) uses fsnotify on <proc>/<pid>/root/<mountPath>, drains
-// its error channel, and treats a queue overflow as unobserved.
+// The watcher (watch_linux.go) uses inotify on <proc>/<pid>/root/<mountPath>
+// and reports a queue overflow, which the check treats as unobserved.
 package volume
 
 import (

@@ -35,13 +35,22 @@ type Evidence struct {
 	// Layer 0: procfs scan.
 	HeldOld []HeldFile `json:"held_old,omitempty"`
 
-	// Layer 1: eBPF open tracing.
+	// Layer 1: eBPF open tracing. Layer1Unsupported names why the node
+	// cannot run it; Layer 0 still ran.
 	Layer1Ran           bool   `json:"layer1_ran"`
+	Layer1Unsupported   string `json:"layer1_unsupported,omitempty"`
 	ArmedBeforeRotation bool   `json:"armed_before_rotation"`
 	RotationObserved    bool   `json:"rotation_observed"`
 	KeyChanged          bool   `json:"key_changed"`
 	Opens               []Open `json:"opens,omitempty"`
 	DroppedEvents       uint64 `json:"dropped_events"`
+
+	// Window, CLOCK_MONOTONIC nanoseconds: the observer was armed at
+	// ArmedAtNs; the first rotation that changed the key was seen at
+	// RotatedAtNs; the window closed at WindowEndNs.
+	ArmedAtNs   uint64 `json:"armed_at_ns,omitempty"`
+	RotatedAtNs uint64 `json:"rotated_at_ns,omitempty"`
+	WindowEndNs uint64 `json:"window_end_ns,omitempty"`
 
 	// Run problems. Any of them keeps a negative verdict from being reported.
 	ContainerRestarted bool     `json:"container_restarted"`

@@ -1,5 +1,5 @@
-# Workloads for the Layer 0 end-to-end suite. Every pod mounts the same
-# Secret; they differ only in how they read it.
+# Workloads for the end-to-end suite: one Secret, one ConfigMap, and pods
+# that differ only in how they read them.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -115,3 +115,67 @@ spec:
         sources:
           - secret: { name: app-secret }
           - configMap: { name: app-config }
+---
+# Reacts to the kubelet's ..data rename with inotify and rereads at once, like
+# an application that hot-reloads. The read is a child of the shell.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reloader
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command:
+        - sh
+        - -c
+        - |
+          cat /etc/secret/password >/dev/null
+          inotifyd - /etc/secret:y | while read -r ev dir name; do
+            [ "$name" = ..data ] && cat /etc/secret/password >/dev/null
+          done
+      volumeMounts:
+        - { name: secret, mountPath: /etc/secret, readOnly: true }
+  volumes:
+    - name: secret
+      secret: { secretName: app-secret }
+---
+# Reads the file once at startup and closes it: nothing is held, nothing is
+# reread.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reader-once
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "cat /etc/secret/password >/dev/null && exec sleep 2147483647"]
+      volumeMounts:
+        - { name: secret, mountPath: /etc/secret, readOnly: true }
+  volumes:
+    - name: secret
+      secret: { secretName: app-secret }
+---
+# Rereads a ConfigMap, whose volume shares the node's disk with every other
+# disk-backed volume: the open must be matched by inode.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cfg-rereader
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "while true; do cat /etc/cfg/app.yaml >/dev/null; sleep 2; done"]
+      volumeMounts:
+        - { name: cfg, mountPath: /etc/cfg, readOnly: true }
+  volumes:
+    - name: cfg
+      configMap: { name: app-config }

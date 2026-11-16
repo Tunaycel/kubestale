@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run.sh is the Layer 0 end-to-end suite. It runs against a real kind cluster:
+# run.sh is the end-to-end suite. It runs against a real kind cluster:
 # a real kubelet writes the Secret volumes with its AtomicWriter, a real
 # rotation swaps ..data, and kubestale runs in a hostPID pod on the node, the
 # way the agent will be deployed.
@@ -8,6 +8,7 @@
 #   CLUSTER  kind cluster name (default kubestale-e2e)
 #   KEEP     1 keeps the cluster after the run
 #   TIMEOUT  seconds to wait for the kubelet to apply the rotation (default 180)
+#   WINDOW   seconds a Layer 1 check counts opens after the rotation (default 20)
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows must not rewrite /etc/... arguments
 
@@ -17,6 +18,7 @@ NODE="${CLUSTER}-control-plane"
 NS=kubestale-e2e
 IMAGE=kubestale:e2e
 TIMEOUT=${TIMEOUT:-180}
+WINDOW=${WINDOW:-20}
 CTX="kind-${CLUSTER}"
 k() { kubectl --context "$CTX" "$@"; }
 
@@ -61,14 +63,15 @@ host_pid() {
 	docker exec "$NODE" crictl inspect -o go-template --template '{{.info.pid}}' "${id#containerd://}"
 }
 
-# scan NAME POD MOUNT [CAPS] runs kubestale in a one-shot hostPID pod on the
-# node and sets SCAN_EXIT, SCAN_REPORT and SCAN_VERDICT. The pod is not
-# privileged: it runs with every capability dropped except CAP_SYS_PTRACE,
-# which the kernel requires to read another process's fd table, mountinfo and
-# namespace links (ptrace access mode PTRACE_MODE_READ).
-scan() {
-	local name=$1 pod=$2 mount=$3 caps=${4:-'["SYS_PTRACE"]'} pid phase
-	pid=$(host_pid "$pod")
+# launch NAME CAPS ARG... runs kubestale with ARGs in a one-shot hostPID pod
+# on the node. The pod is not privileged: it drops every capability and adds
+# CAPS. A scan needs CAP_SYS_PTRACE only, which the kernel requires to read
+# another process's fd table, mountinfo and namespace links (ptrace access
+# mode PTRACE_MODE_READ).
+launch() {
+	local name=$1 caps=$2 args
+	shift 2
+	args=$(printf '"%s", ' "$@")
 	k -n "$NS" delete pod "$name" --ignore-not-found --wait >/dev/null
 	k apply -f - >/dev/null <<EOF
 apiVersion: v1
@@ -82,7 +85,7 @@ spec:
     - name: kubestale
       image: $IMAGE
       imagePullPolicy: Never
-      args: ["scan", "--pid", "$pid", "--mount", "$mount"]
+      args: [${args%, }]
       securityContext:
         runAsUser: 0
         privileged: false
@@ -91,7 +94,13 @@ spec:
         seccompProfile: { type: RuntimeDefault }
         capabilities: { drop: ["ALL"], add: $caps }
 EOF
-	for _ in $(seq 120); do
+}
+
+# collect NAME [SECONDS] waits for the pod to finish and sets SCAN_EXIT,
+# SCAN_REPORT and SCAN_VERDICT.
+collect() {
+	local name=$1 limit=${2:-120} phase
+	for _ in $(seq "$limit"); do
 		phase=$(k -n "$NS" get pod "$name" -o jsonpath='{.status.phase}')
 		case $phase in Succeeded | Failed) break ;; esac
 		sleep 1
@@ -101,10 +110,9 @@ EOF
 	SCAN_VERDICT=$(grep -oE '"verdict": *"[A-Z_]+"' <<<"$SCAN_REPORT" | grep -oE '[A-Z_]+' | tail -1)
 }
 
-# expect ID DESCRIPTION POD MOUNT VERDICT EXIT [CAPS]
-expect() {
-	local id=$1 desc=$2 pod=$3 mount=$4 want=$5 want_exit=$6
-	scan "scan-${id,,}" "$pod" "$mount" "${7:-}"
+# record ID DESCRIPTION VERDICT EXIT compares the last collected result.
+record() {
+	local id=$1 desc=$2 want=$3 want_exit=$4
 	if [ "$SCAN_VERDICT" = "$want" ] && [ "$SCAN_EXIT" = "$want_exit" ]; then
 		passed=$((passed + 1))
 		results+=("PASS  $id  $desc  -> $SCAN_VERDICT (exit $SCAN_EXIT)")
@@ -114,6 +122,52 @@ expect() {
 		printf '%s\n' "$SCAN_REPORT" >&2
 	fi
 	log "${results[-1]}"
+}
+
+# fail ID MESSAGE records an extra failed assertion.
+fail() {
+	failed=$((failed + 1))
+	results+=("FAIL  $1  $2")
+	log "${results[-1]}"
+}
+
+# expect ID DESCRIPTION POD MOUNT VERDICT EXIT [CAPS] runs a Layer 0 scan.
+expect() {
+	local id=$1 desc=$2 pod=$3 mount=$4 want=$5 want_exit=$6 caps=${7:-'["SYS_PTRACE"]'}
+	launch "scan-${id,,}" "$caps" scan --pid "$(host_pid "$pod")" --mount "$mount"
+	collect "scan-${id,,}"
+	record "$id" "$desc" "$want" "$want_exit"
+}
+
+# A Layer 1 check loads the eBPF program (CAP_BPF, CAP_PERFMON, and
+# CAP_SYS_ADMIN for the fexit attach) and reads the container's /proc entries.
+L1_CAPS='["BPF", "PERFMON", "SYS_ADMIN", "SYS_PTRACE"]'
+declare -A check_desc check_want check_exit
+
+# arm ID DESCRIPTION POD MOUNT KEY VERDICT EXIT starts a check before the
+# rotation and returns once it reports that it is armed.
+arm() {
+	local id=$1 name="check-${1,,}" pid
+	check_desc[$id]=$2 check_want[$id]=$6 check_exit[$id]=$7
+	pid=$(host_pid "$3")
+	launch "$name" "$L1_CAPS" check --pid "$pid" --mount "$4" --key "$5" --wait "${TIMEOUT}s" --window "${WINDOW}s"
+	for _ in $(seq 60); do
+		if k -n "$NS" logs "$name" 2>/dev/null | grep -q 'armed on'; then
+			log "$id armed on $3:$4/$5"
+			return
+		fi
+		case $(k -n "$NS" get pod "$name" -o jsonpath='{.status.phase}') in Succeeded | Failed) break ;; esac
+		sleep 1
+	done
+	log "$id did not arm"
+	k -n "$NS" logs "$name" >&2 || true
+	exit 1
+}
+
+# settle ID waits for an armed check to finish and records it.
+settle() {
+	collect "check-${1,,}" $((TIMEOUT + WINDOW + 60))
+	record "$1" "${check_desc[$1]}" "${check_want[$1]}" "${check_exit[$1]}"
 }
 
 # revision POD DIR prints the AtomicWriter revision ..data points at.
@@ -127,6 +181,14 @@ expect E03 "path that is not a mount" holder /etc/does-not-exist INCONCLUSIVE 3
 expect E04 "ConfigMap holder before rotation holds the current file" cfg-holder /etc/cfg NO_OLD_REVISION_HELD 0
 expect E05 "ConfigMap subPath is never updated" cfg-holder /etc/one/app.yaml NOT_UPDATABLE 1
 expect E06 "projected holder before rotation holds the current file" projected-holder /etc/bundle NO_OLD_REVISION_HELD 0
+
+# --- Layer 1: armed before the rotation --------------------------------------
+
+arm E13 "app spawns a child that rereads the Secret" rereader /etc/secret password OPENED_NEW_REVISION 0
+arm E14 "app reloads on inotify within milliseconds" reloader /etc/secret password OPENED_NEW_REVISION 0
+arm E15 "holder never rereads; an exec probe reads the file" holder /etc/secret password HOLDS_OLD_REVISION 1
+arm E16 "app read the file once at startup and closed it" reader-once /etc/secret password NOT_OPENED_WITHIN_WINDOW 1
+arm E17 "app rereads a disk-backed ConfigMap" cfg-rereader /etc/cfg app.yaml OPENED_NEW_REVISION 0
 
 # --- rotation ----------------------------------------------------------------
 
@@ -146,6 +208,10 @@ for w in "${watched[@]}"; do
 		sleep 2
 	done
 	log "kubelet applied the rotation to $w after $(($(date +%s) - start))s"
+	if [ "$w" = "holder /etc/secret" ]; then
+		# E15: an exec probe is not the app; its read must not count.
+		k -n "$NS" exec holder -- cat /etc/secret/password >/dev/null
+	fi
 done
 
 # --- after the rotation ------------------------------------------------------
@@ -160,6 +226,14 @@ if ! grep -q '"pinned_revision_deleted": true' <<<"$SCAN_REPORT"; then
 	failed=$((failed + 1))
 	results+=("FAIL  E11  report does not mark the pinned revision as deleted")
 	log "${results[-1]}"
+fi
+
+# --- Layer 1 results -----------------------------------------------------------
+
+for id in E13 E14 E15 E16 E17; do settle "$id"; done
+collect check-e15 1
+if grep -q '"opens"' <<<"$SCAN_REPORT"; then
+	fail E15 "the exec probe's read was counted as an open"
 fi
 
 # --- summary -----------------------------------------------------------------

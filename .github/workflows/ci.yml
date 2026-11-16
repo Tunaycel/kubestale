@@ -88,8 +88,9 @@ jobs:
 
       # The committed bpf2go object, loaded through the Go observer: in-scope
       # opens produce events, out-of-scope opens (lineage, mount namespace,
-      # PID namespace, write-only) produce none.
-      - name: Observer integration tests
+      # PID namespace, write-only) produce none. Then whole checks against a
+      # real tmpfs rotation.
+      - name: Integration tests (observer, check)
         run: make test-integration | tee -a "$RUNNER_TEMP/bpf.txt"
 
       - name: Job summary
