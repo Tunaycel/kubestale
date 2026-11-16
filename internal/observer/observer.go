@@ -19,6 +19,11 @@ var ErrUnsupported = errors.New("kernel does not support the kubestale eBPF prog
 // already watched.
 var ErrWatchExists = errors.New("watch already exists")
 
+// ErrWatchInvalid is returned when a watch could never match an open: its
+// init process is not in its mount namespace, or its PID namespace is not
+// the observer's own.
+var ErrWatchInvalid = errors.New("watch can never match")
+
 // Watch selects one volume in one container.
 type Watch struct {
 	Dev      uint32 // kernel s_dev, from procfs.Mount.KernelDev

@@ -10,7 +10,7 @@ Unit tests use mountinfo lines captured from a running cluster.
 
 | Area | Requirement | Why | Verified with |
 |---|---|---|---|
-| Kernel | Linux 5.8+ | BPF ring buffer (5.8), `fexit` (5.5), BTF (5.4) | 6.6.87 (WSL2) |
+| Kernel | Linux 5.8+ to load at all; **verified on 6.6 and 7.0 only** | BPF ring buffer (5.8), `fexit` (5.5 on x86_64, about 6.0 on arm64), BTF (5.4). Older verifiers prune less, so 5.10–5.15 stay unverified until the kernel matrix runs them | 6.6.87 (WSL2), 7.0 (CI runner) |
 | Kernel | `/sys/kernel/btf/vmlinux` | CO-RE relocations resolve against the running kernel | 6.0 MB BTF |
 | Kernel | `CONFIG_BPF_SYSCALL`, `CONFIG_BPF_JIT`, `CONFIG_DEBUG_INFO_BTF` | load and JIT the program | `y` |
 | Kernel | `CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS` | BPF trampoline behind `fexit` | `y` |

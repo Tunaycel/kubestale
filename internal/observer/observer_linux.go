@@ -8,14 +8,18 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
+	"syscall"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/ringbuf"
 	"github.com/cilium/ebpf/rlimit"
+
+	"github.com/Tunaycel/kubestale/internal/procfs"
 )
 
 // subscriberBuffer is how many events one watch may have queued before the
@@ -73,20 +77,57 @@ func New() (Observer, error) {
 }
 
 // classify marks the errors that mean "this kernel cannot do it", as opposed
-// to "this process may not" (EPERM), which stays a plain error.
+// to "this process may not" (EPERM), which stays a plain error. ENOTSUPP
+// (524, kernel-internal) is what attaching fexit returns without a BPF
+// trampoline, for example on arm64 before 6.0.
 func classify(step string, err error) error {
-	if errors.Is(err, ebpf.ErrNotSupported) {
+	if errors.Is(err, ebpf.ErrNotSupported) || errors.Is(err, errENOTSUPP) {
 		return fmt.Errorf("%w: %s: %v", ErrUnsupported, step, err)
 	}
 	return fmt.Errorf("%s: %w", step, err)
+}
+
+// errENOTSUPP is the kernel-internal ENOTSUPP, which x/sys/unix does not define.
+const errENOTSUPP = syscall.Errno(524)
+
+// procRoot is where Add checks a watch against the live process.
+const procRoot = "/proc"
+
+// validate checks the assumptions a watch silently depends on: InitTGID is
+// numbered in this process's PID namespace (so the agent must run with
+// hostPID), and that process lives in the watched mount namespace. A watch
+// that breaks either would match no open at all and look like an app that
+// never reads the file.
+func validate(w Watch) error {
+	self, err := procfs.PIDNS(procfs.OS{}, procRoot, os.Getpid())
+	if err != nil {
+		return fmt.Errorf("read own PID namespace: %w", err)
+	}
+	if uint64(w.PIDNS) != self {
+		return fmt.Errorf("%w: InitTGID is numbered in PID namespace %d, this process is in %d (run with hostPID)",
+			ErrWatchInvalid, w.PIDNS, self)
+	}
+	ns, err := procfs.MountNS(procfs.OS{}, procRoot, int(w.InitTGID))
+	if err != nil {
+		return fmt.Errorf("%w: init process %d: %v", ErrWatchInvalid, w.InitTGID, err)
+	}
+	if uint64(w.MountNS) != ns {
+		return fmt.Errorf("%w: init process %d is in mount namespace %d, not the watched %d",
+			ErrWatchInvalid, w.InitTGID, ns, w.MountNS)
+	}
+	return nil
 }
 
 func key(w Watch) kubestaleWatchKey {
 	return kubestaleWatchKey{Dev: w.Dev, MntNs: w.MountNS}
 }
 
-// Add arms w in the kernel map and returns its event channel.
+// Add validates w against the live process, arms it in the kernel map and
+// returns its event channel.
 func (o *BPF) Add(w Watch) (<-chan Event, error) {
+	if err := validate(w); err != nil {
+		return nil, err
+	}
 	k := key(w)
 	o.mu.Lock()
 	defer o.mu.Unlock()

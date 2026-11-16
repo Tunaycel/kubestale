@@ -190,6 +190,20 @@ Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the 
   CRI, never from "PID 1 of the namespace".
 - An app that reads a value only when it needs it (a new database connection) can be correct and
   still show `NOT_OPENED_WITHIN_WINDOW`. The window is configurable and the verdict says so.
+- Layer 1 is verified on Linux 6.6 and 7.0. 5.10–5.15 load in principle but are unverified until
+  the kernel matrix runs them; arm64 needs about 6.0 for `fexit`.
+- An event proves a read-mode open that the LSM allowed, not that the content was read. The
+  open's `f_op->open` runs after the hook and can still fail; negligible for tmpfs, documented
+  rather than filtered.
+- Tracked for the next Layer 1 changes:
+  - with `shareProcessNamespace`, a double-forked daemon is reparented to `pause`, not to the
+    app's init, and its opens fail the lineage check;
+  - the init TGID, mount-namespace inode and a tmpfs's anonymous device number are all reused
+    after a container restart, so a watch must carry the init's start time and be removed when
+    the container exits;
+  - sandboxed runtimes (Kata, gVisor) never reach the host kernel's open path; they must be
+    detected and reported `UNSUPPORTED`, never `NOT_OPENED_WITHIN_WINDOW`;
+  - window bounds must use `CLOCK_MONOTONIC`, the clock of `bpf_ktime_get_ns`.
 
 ## 8. Adversarial test matrix
 

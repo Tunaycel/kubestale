@@ -9,6 +9,7 @@ package observer
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -201,18 +202,33 @@ func TestWriteOnlyOpenIgnored(t *testing.T) {
 	assertNoLoss(t, o)
 }
 
-// A TGID numbered in a namespace the opener is not visible in matches
-// nothing, even when the number itself equals the opener's ancestor.
-func TestOpenWrongPIDNamespace(t *testing.T) {
+// A watch that could never match is refused at Add instead of silently
+// producing no events, which would read as "the app never reopened".
+func TestAddRejectsUnmatchableWatch(t *testing.T) {
 	tg := newTarget(t)
-	o, ch := start(t, Watch{Dev: tg.dev, MountNS: tg.ns, InitTGID: uint32(os.Getpid()), PIDNS: 1})
-
-	run(t, "cat", tg.path)
-
-	if got := opensOf(ch, tg.ino); len(got) != 0 {
-		t.Fatalf("got %d events with an unknown PID namespace, want 0: %+v", len(got), got)
+	o, err := New()
+	if err != nil {
+		t.Fatalf("New: %v", err)
 	}
-	assertNoLoss(t, o)
+	defer o.Close()
+
+	other := exec.Command("unshare", "--mount", "sleep", "30")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { other.Process.Kill(); other.Wait() })
+	time.Sleep(200 * time.Millisecond) // let unshare exec sleep in the new namespace
+
+	cases := map[string]Watch{
+		"PID namespace not the observer's": {Dev: tg.dev, MountNS: tg.ns, InitTGID: uint32(os.Getpid()), PIDNS: 1},
+		"init in another mount namespace":  {Dev: tg.dev, MountNS: tg.ns, InitTGID: uint32(other.Process.Pid), PIDNS: tg.pidns},
+		"init does not exist":              {Dev: tg.dev, MountNS: tg.ns, InitTGID: 1 << 30, PIDNS: tg.pidns},
+	}
+	for name, w := range cases {
+		if _, err := o.Add(w); !errors.Is(err, ErrWatchInvalid) {
+			t.Errorf("%s: Add = %v, want ErrWatchInvalid", name, err)
+		}
+	}
 }
 
 // The same watch cannot be armed twice.
