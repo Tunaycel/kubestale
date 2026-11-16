@@ -38,7 +38,7 @@ uses it, never ahead of it, so `go.mod` always matches what the binary links.
 | Go standard library | v0.1 | `/proc` parsing, CLI, JSON | Layer 0 needs nothing else |
 | `github.com/cilium/ebpf` | v0.2 | load the CO-RE object, attach `fexit`, read the ring buffer; `bpf2go` embeds the object | pure Go, no cgo or libbpf at run time; used by Cilium, Tetragon and Inspektor Gadget |
 | `k8s.io/cri-api` v0.37.2 + `google.golang.org/grpc` v1.85.0 | v0.2 (in use) | `ListContainers` by the kubelet's labels, `ContainerStatus` (verbose) for the init PID, restart count and mounts | the kubelet's own runtime interface; works with containerd and CRI-O |
-| `k8s.io/client-go` | v0.2 | pod spec to volume to `mountPath`; Secret `immutable` flag | the reference client |
+| `k8s.io/client-go`, `k8s.io/api`, `k8s.io/apimachinery` v0.37.2 | v0.2 (in use) | pod spec to volume to `mountPath` and the key's file; Secret and ConfigMap `immutable` flag | the reference client |
 | `k8s.io/cli-runtime` | v0.2 | `--context`, `-n` and resource arguments for `kubectl stale` | the flags every kubectl plugin shares |
 | `golang.org/x/sys/unix` | v0.2 (in use) | inotify on `/proc/<pid>/root/<mountPath>`, `IN_Q_OVERFLOW` | direct access to queue overflow, which must map to `INCONCLUSIVE` |
 | `github.com/prometheus/client_golang` | v0.3 | agent metrics | the standard exposition library |
@@ -88,8 +88,9 @@ Kernel 6.6.87.2 (WSL2), kind v0.33.0, kubelet v1.37.0, containerd 2.3.4.
 Both hosts are shared virtual machines, so the cost is an upper bound that varies with load; the
 instruction count differs because each kernel's CO-RE relocations and verifier differ.
 
-**End-to-end suite** (`make e2e`): 18 of 18 scenarios pass locally. E13–E17 are Layer 1 checks,
-armed before the rotation with a 20 s window; they and E18 find their container through the CRI.
+**End-to-end suite** (`make e2e`): 24 of 24 scenarios pass locally. E13–E17 and E24 are Layer 1
+checks, armed before the rotation with a 20 s window. E13–E24 find their container through the
+CRI; E13, E17 and E19–E24 name the volume by Secret or ConfigMap, read from the pod spec.
 
 | ID | Scenario | Verdict | Exit |
 |---|---|---|---|
@@ -111,8 +112,14 @@ armed before the rotation with a 20 s window; they and E18 find their container 
 | E16 | app read the file once at startup and closed it | `NOT_OPENED_WITHIN_WINDOW` | 1 |
 | E17 | app rereads a disk-backed ConfigMap | `OPENED_NEW_REVISION` | 0 |
 | E18 | scan with the container found by pod name through the CRI | `NO_OLD_REVISION_HELD`, same PID as crictl | 0 |
+| E19 | Secret named instead of its mount path | `NO_OLD_REVISION_HELD`, mount `/etc/secret` | 0 |
+| E20 | Secret key mounted by subPath, found from the spec | `NOT_UPDATABLE` | 1 |
+| E21 | immutable Secret | `NOT_UPDATABLE`, `immutable: true` | 1 |
+| E22 | check on an immutable Secret | `NOT_UPDATABLE` without waiting | 1 |
+| E23 | no permission to read Secrets | `NO_OLD_REVISION_HELD`, `immutable_unknown: true` | 0 |
+| E24 | key projected as `db/pass` by `items` | `OPENED_NEW_REVISION`, key `db/pass` | 0 |
 
-The kubelet applied the rotation 22 to 75 seconds after the API update in these runs; the suite
+The kubelet applied the rotation 22 to 77 seconds after the API update in these runs; the suite
 waits up to `TIMEOUT` (180 s) and fails if it does not.
 
 ## What the real cluster corrected

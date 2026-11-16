@@ -27,6 +27,7 @@ const (
 	labelNamespace = "io.kubernetes.pod.namespace"
 	labelPod       = "io.kubernetes.pod.name"
 	labelContainer = "io.kubernetes.container.name"
+	labelPodUID    = "io.kubernetes.pod.uid"
 )
 
 // ErrNotFound: no running container matched.
@@ -129,6 +130,7 @@ func fromStatus(st *runtimeapi.ContainerStatusResponse, namespace, pod string) (
 		Namespace:    namespace,
 		Pod:          pod,
 		Name:         s.GetMetadata().GetName(),
+		PodUID:       s.GetLabels()[labelPodUID],
 		ContainerID:  s.GetId(),
 		InitPID:      pid,
 		RestartCount: int(s.GetMetadata().GetAttempt()),

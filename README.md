@@ -25,18 +25,21 @@ does not show what the application does with the value. See
 
 ```bash
 # On the node, as root: does any process of the container hold an old revision?
-kubestale scan -n prod --pod api-7f9c --mount /etc/secret
+kubestale scan -n prod --pod api-7f9c --secret db-creds
 ```
 
 ```bash
 # On the node, as root, before the rotation: did the app open the new revision
 # within 60 s of the kubelet's swap? Rotate once it prints "armed on".
-kubestale check -n prod --pod api-7f9c --container api --mount /etc/secret --key password \
+kubestale check -n prod --pod api-7f9c --container api --secret db-creds --key password \
   --wait 5m --window 60s
 ```
 
 The container is found through the runtime's CRI socket (containerd, CRI-O, k3s), so kubestale
-needs `hostPID` and the socket. `--container` may be omitted when the pod runs one container.
+needs `hostPID` and the socket. `--secret` or `--configmap` reads the pod spec to find where the
+key is mounted, following `items` and projected volumes, and reports an immutable object as
+`NOT_UPDATABLE`; it needs `get` on pods, and on secrets or configmaps for the immutable flag.
+`--mount <path>` names the volume directly and needs no API access. `--container` may be omitted when the pod runs one container.
 Without a CRI, `--pid` takes the container's init process as the node numbers it (`crictl
 inspect`, `info.pid`); not any process in the container: opens count only from the init and its
 descendants, so an exec probe's read never does.
