@@ -93,7 +93,10 @@ echo "kernel:  \$(uname -r)"
 echo "cgroup:  \$(stat -fc %T /sys/fs/cgroup)"
 echo "btf:     \$(test -e /sys/kernel/btf/vmlinux && echo present || echo absent)"
 cd /host
-$env ./bin/matrix/observer.test -test.v -test.count=1
-$env ./bin/matrix/check.test -test.v -test.count=1 -test.run Real
+# Both run, so one boot reports every failure.
+status=0
+$env ./bin/matrix/observer.test -test.v -test.count=1 || status=1
+$env ./bin/matrix/check.test -test.v -test.count=1 -test.run Real || status=1
+exit \$status
 EOF
 log "kernel $KERNEL: $expect, all tests passed"

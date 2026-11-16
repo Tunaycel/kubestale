@@ -323,15 +323,6 @@ func sharedPIDNamespace(t *testing.T, path, trigger string) (reaper, init int) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	children := func(pid int) []int {
-		b, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "task", strconv.Itoa(pid), "children"))
-		var out []int
-		for _, f := range strings.Fields(string(b)) {
-			n, _ := strconv.Atoi(f)
-			out = append(out, n)
-		}
-		return out
-	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if r := children(cmd.Process.Pid); len(r) == 1 {
@@ -397,14 +388,37 @@ func TestAddRejectsUnsharedSandbox(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	w := Watch{Dev: tg.dev, MountNS: tg.ns, InitTGID: uint32(os.Getpid()), PIDNS: tg.pidns, SandboxTGID: uint32(other.Process.Pid)}
 	// other is unshare itself, still in this namespace; its child is not.
-	b, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(other.Process.Pid), "task", strconv.Itoa(other.Process.Pid), "children"))
-	if f := strings.Fields(string(b)); len(f) == 1 {
-		n, _ := strconv.Atoi(f[0])
-		w.SandboxTGID = uint32(n)
+	if c := children(other.Process.Pid); len(c) == 1 {
+		w.SandboxTGID = uint32(c[0])
 	} else {
-		t.Fatalf("unshare children: %q", b)
+		t.Fatalf("unshare children: %v", c)
 	}
 	if _, err := o.Add(w); !errors.Is(err, ErrWatchInvalid) {
 		t.Fatalf("Add: %v, want ErrWatchInvalid", err)
 	}
+}
+
+// children lists pid's child processes by their parent PID in
+// /proc/<pid>/stat. /proc/<pid>/task/<tid>/children needs
+// CONFIG_PROC_CHILDREN, which the kernel matrix's kernels lack.
+func children(pid int) []int {
+	entries, _ := os.ReadDir("/proc")
+	var out []int
+	for _, e := range entries {
+		n, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("/proc", e.Name(), "stat"))
+		if err != nil {
+			continue // exited
+		}
+		// Fields after comm, which ends at the last ')': state, ppid, ...
+		i := strings.LastIndexByte(string(b), ')')
+		f := strings.Fields(string(b[i+1:]))
+		if len(f) > 1 && f[1] == strconv.Itoa(pid) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
