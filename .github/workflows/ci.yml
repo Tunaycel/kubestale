@@ -52,9 +52,16 @@ jobs:
 
   bpf:
     # Loads the program into the runner's kernel; a verifier rejection fails the job.
-    name: eBPF verify (runner kernel)
+    # The arm64 runner is the only place the arm64 build is tested.
+    name: eBPF verify (${{ matrix.label }})
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, label: runner kernel }
+          - { runner: ubuntu-24.04-arm, label: arm64 runner }
     timeout-minutes: 15
     permissions:
       contents: read
@@ -97,7 +104,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### eBPF on $(uname -r)"
+            echo "### eBPF on $(uname -r) ($(uname -m))"
             echo
             echo '```'
             cat "$RUNNER_TEMP/bpf.txt" 2>/dev/null || echo "no results"

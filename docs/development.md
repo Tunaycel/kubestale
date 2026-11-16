@@ -55,7 +55,7 @@ uses it, never ahead of it, so `go.mod` always matches what the binary links.
 | `make test-integration` | loads the committed object through the Go observer and checks which opens produce events, then runs whole checks against a real tmpfs rotation | Linux, root |
 | `make kernel-matrix KERNEL=5.10` | boots that kernel in a QEMU VM (little-vm-helper image, pulled by digest) and runs the integration tests in it; 5.4 must report `UNSUPPORTED` | Linux with KVM, docker, qemu, zstd |
 | `make image` | builds the container image (static binary on distroless, digest-pinned bases) | Docker |
-| `make e2e` | creates a kind cluster, runs every scenario, deletes the cluster (`KEEP=1` keeps it) | Docker, kind |
+| `make e2e` | creates a kind cluster, runs every scenario, deletes the cluster (`KEEP=1` keeps it; `USE_IMAGE=<ref>` tests a published image instead of building one) | Docker, kind |
 
 ## Continuous integration
 
@@ -64,7 +64,7 @@ uses it, never ahead of it, so `go.mod` always matches what the binary links.
 | Job | Runs | Proves |
 |---|---|---|
 | `vet, test, govulncheck` | `gofmt`, `go vet`, `go test -race`, `govulncheck` | the code builds, is race-free under test and calls no known-vulnerable code |
-| `eBPF verify (runner kernel)` | `hack/doctor.sh kernel toolchain`, `hack/verify-bpf.sh` | the program passes the verifier and attaches on the runner's kernel, a second kernel besides the development one |
+| `eBPF verify (runner kernel)`, `eBPF verify (arm64 runner)` | `hack/doctor.sh kernel toolchain`, `hack/verify-bpf.sh`, `make test-integration` | the program passes the verifier, attaches and passes the integration tests on the x86_64 and the arm64 runner's kernel |
 | `e2e (kind)` | `hack/doctor.sh cluster`, `test/e2e/run.sh` | scenarios E01–E28 on a fresh cluster |
 | `kernel <version>` | `hack/kernel-matrix.sh` for 5.4, 5.10, 5.15, 6.1, 6.6, 6.12 | the integration tests pass in a VM on each kernel; 5.4 reports `UNSUPPORTED` |
 
