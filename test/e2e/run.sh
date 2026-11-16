@@ -235,6 +235,15 @@ arm E15 "holder never rereads; an exec probe reads the file" holder --mount /etc
 arm E16 "app read the file once at startup and closed it" reader-once --mount /etc/secret password NOT_OPENED_WITHIN_WINDOW 1
 arm E17 "app rereads a disk-backed ConfigMap" cfg-rereader --configmap app-config app.yaml OPENED_NEW_REVISION 0
 arm E24 "key projected under another path by items" renamed --secret app-secret password OPENED_NEW_REVISION 0
+arm E25 "second check on the same container at once (with E13)" rereader --mount /etc/secret password OPENED_NEW_REVISION 0
+arm E26 "shareProcessNamespace: reader reparented to pause" shared-pidns --secret app-secret password OPENED_NEW_REVISION 0
+arm E27 "container restarts during the check" restarter --secret app-secret password INCONCLUSIVE 3
+arm E28 "another source of a projected volume rotates" projected-mixed --secret side-secret token NO_CHANGE 3
+
+# E27: stop the container after the check is armed; the kubelet restarts it.
+restarter_id=$(k -n "$NS" get pod restarter -o jsonpath='{.status.containerStatuses[0].containerID}')
+docker exec "$NODE" crictl stop "${restarter_id#containerd://}" >/dev/null
+log "stopped restarter's container; the kubelet restarts it"
 
 # --- rotation ----------------------------------------------------------------
 
@@ -276,7 +285,7 @@ fi
 
 # --- Layer 1 results -----------------------------------------------------------
 
-for id in E13 E14 E15 E16 E17 E24; do settle "$id"; done
+for id in E13 E14 E15 E16 E17 E24 E25 E26 E27 E28; do settle "$id"; done
 collect check-e24 1
 if ! grep -q '"key": "db/pass"' <<<"$SCAN_REPORT"; then
 	fail E24 "the key was not mapped to its items path db/pass"
@@ -284,6 +293,14 @@ fi
 collect check-e15 1
 if grep -q '"opens"' <<<"$SCAN_REPORT"; then
 	fail E15 "the exec probe's read was counted as an open"
+fi
+collect check-e26 1
+if ! grep -q '"sandbox_pid": [1-9]' <<<"$SCAN_REPORT"; then
+	fail E26 "the report names no sandbox process"
+fi
+collect check-e27 1
+if ! grep -q '"container_restarted": true' <<<"$SCAN_REPORT"; then
+	fail E27 "the restart is not named"
 fi
 
 # --- summary -----------------------------------------------------------------

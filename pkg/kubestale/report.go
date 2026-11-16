@@ -15,7 +15,10 @@ type Target struct {
 	Pod       string `json:"pod,omitempty"`
 	Container string `json:"container,omitempty"`
 	PID       int    `json:"pid"`
-	MountPath string `json:"mount_path"`
+	// SandboxPID is the pod's pause process when the pod shares one PID
+	// namespace; processes reparented to it count as the container's.
+	SandboxPID int    `json:"sandbox_pid,omitempty"`
+	MountPath  string `json:"mount_path"`
 	// Source is the Secret or ConfigMap ("secret/db-creds") when the target
 	// was named by it; Key is then the key's file inside the volume.
 	Source string `json:"source,omitempty"`
@@ -57,6 +60,11 @@ type Evidence struct {
 	ArmedAtNs   uint64 `json:"armed_at_ns,omitempty"`
 	RotatedAtNs uint64 `json:"rotated_at_ns,omitempty"`
 	WindowEndNs uint64 `json:"window_end_ns,omitempty"`
+
+	// SandboxedRuntime names a runtime that runs the container in its own
+	// kernel (gVisor, Kata). The host sees neither its processes' files nor
+	// their opens, so no layer can observe anything.
+	SandboxedRuntime string `json:"sandboxed_runtime,omitempty"`
 
 	// Run problems. Any of them keeps a negative verdict from being reported.
 	ContainerRestarted bool     `json:"container_restarted"`

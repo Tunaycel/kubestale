@@ -146,3 +146,68 @@ func TestPick(t *testing.T) {
 		t.Fatalf("two: %v", err)
 	}
 }
+
+// Sandbox statuses captured with crictl inspectp for a pod with its own PID
+// namespaces and one with shareProcessNamespace.
+const sandboxFixture = "testdata/sandboxes-kind-v1.37-containerd-2.3.4.json"
+
+func TestWithSandbox(t *testing.T) {
+	b, err := os.ReadFile(sandboxFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]struct {
+		Sandbox struct {
+			ID             string `json:"id"`
+			RuntimeHandler string `json:"runtimeHandler"`
+			PIDMode        string `json:"pidMode"`
+			Info           string `json:"info"`
+		} `json:"sandbox"`
+		ContainerInfo string `json:"containerInfo"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"holder": 0, "shared-pidns": 3394}
+	for pod, r := range raw {
+		sb := &runtimeapi.PodSandboxStatusResponse{
+			Status: &runtimeapi.PodSandboxStatus{
+				Id:             r.Sandbox.ID,
+				RuntimeHandler: r.Sandbox.RuntimeHandler,
+				Linux: &runtimeapi.LinuxPodSandboxStatus{Namespaces: &runtimeapi.Namespace{Options: &runtimeapi.NamespaceOption{
+					Pid: runtimeapi.NamespaceMode(runtimeapi.NamespaceMode_value[r.Sandbox.PIDMode]),
+				}}},
+			},
+			Info: map[string]string{"info": r.Sandbox.Info},
+		}
+		var c Container
+		if err := withSandbox(&c, sb); err != nil {
+			t.Fatalf("%s: %v", pod, err)
+		}
+		if c.SandboxPID != want[pod] {
+			t.Errorf("%s: SandboxPID %d, want %d", pod, c.SandboxPID, want[pod])
+		}
+		v, err := verboseInfo(map[string]string{"info": r.ContainerInfo})
+		if err != nil || v.RuntimeType != "io.containerd.runc.v2" {
+			t.Errorf("%s: runtime type %q, %v", pod, v.RuntimeType, err)
+		}
+	}
+}
+
+func TestSandboxed(t *testing.T) {
+	cases := []struct {
+		typ, handler, want string
+	}{
+		{"io.containerd.runc.v2", "", ""},
+		{"io.containerd.runsc.v1", "", "io.containerd.runsc.v1"},
+		{"io.containerd.kata.v2", "", "io.containerd.kata.v2"},
+		{"io.containerd.runc.v2", "gvisor", "gvisor"},
+		{"", "kata-qemu", "kata-qemu"},
+	}
+	for _, c := range cases {
+		got := Container{RuntimeType: c.typ, RuntimeHandler: c.handler}.Sandboxed()
+		if got != c.want {
+			t.Errorf("type %q handler %q: Sandboxed() = %q, want %q", c.typ, c.handler, got, c.want)
+		}
+	}
+}

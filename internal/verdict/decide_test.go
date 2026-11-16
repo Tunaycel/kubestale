@@ -30,6 +30,7 @@ func TestDecide(t *testing.T) {
 		{"armed late", with(func(e *kubestale.Evidence) { e.ArmedBeforeRotation = false }), kubestale.Inconclusive},
 		{"dropped events", with(func(e *kubestale.Evidence) { e.DroppedEvents = 1 }), kubestale.Inconclusive},
 		{"read error", with(func(e *kubestale.Evidence) { e.Errors = []string{"ringbuf closed"} }), kubestale.Inconclusive},
+		{"sandboxed runtime", with(func(e *kubestale.Evidence) { e.SandboxedRuntime = "io.containerd.runsc.v1"; e.Opens = opens }), kubestale.Unsupported},
 		{"layer 1 unsupported", kubestale.Evidence{Layer1Unsupported: "no BTF"}, kubestale.Unsupported},
 		{"held old beats unsupported", kubestale.Evidence{Layer1Unsupported: "no BTF", HeldOld: held}, kubestale.HoldsOldRevision},
 		{"clean window", armed, kubestale.NotOpenedWithinWindow},

@@ -80,15 +80,15 @@ Kernel 6.6.87.2 (WSL2), kind v0.33.0, kubelet v1.37.0, containerd 2.3.4.
 | Metric | Linux 6.6.87 (WSL2, clang 21) | Linux 7.0.0-azure (CI runner, clang 18) |
 |---|---|---|
 | Attach point in BTF | `security_file_open` present | `security_file_open` present |
-| Verifier | accepted, 911 instructions | accepted, 1038 instructions |
-| Stack | 32 bytes | 40 bytes |
+| Verifier | accepted, 6059 instructions | accepted, 1038 instructions (an earlier program) |
+| Stack | 64 bytes | 40 bytes (an earlier program) |
 | Invocations per open | 1.01 | 1.02 |
-| Cost per `open`, nothing watched | 82 ns mean | 300 ns mean |
+| Cost per `open`, nothing watched | 139 ns mean | 300 ns mean (an earlier program) |
 
 Both hosts are shared virtual machines, so the cost is an upper bound that varies with load; the
 instruction count differs because each kernel's CO-RE relocations and verifier differ.
 
-**End-to-end suite** (`make e2e`): 24 of 24 scenarios pass locally. E13–E17 and E24 are Layer 1
+**End-to-end suite** (`make e2e`): 28 of 28 scenarios pass locally. E13–E17 and E24–E28 are Layer 1
 checks, armed before the rotation with a 20 s window. E13–E24 find their container through the
 CRI; E13, E17 and E19–E24 name the volume by Secret or ConfigMap, read from the pod spec.
 
@@ -118,6 +118,10 @@ CRI; E13, E17 and E19–E24 name the volume by Secret or ConfigMap, read from th
 | E22 | check on an immutable Secret | `NOT_UPDATABLE` without waiting | 1 |
 | E23 | no permission to read Secrets | `NO_OLD_REVISION_HELD`, `immutable_unknown: true` | 0 |
 | E24 | key projected as `db/pass` by `items` | `OPENED_NEW_REVISION`, key `db/pass` | 0 |
+| E25 | a second check on E13's container at the same time | `OPENED_NEW_REVISION` (both) | 0 |
+| E26 | `shareProcessNamespace`, reader double-forked and reparented to pause | `OPENED_NEW_REVISION`, `sandbox_pid` set | 0 |
+| E27 | container stopped by the runtime during the check | `INCONCLUSIVE`, `container_restarted` | 3 |
+| E28 | projected volume: another source rotates, the watched key does not | `NO_CHANGE` | 3 |
 
 The kubelet applied the rotation 22 to 77 seconds after the API update in these runs; the suite
 waits up to `TIMEOUT` (180 s) and fails if it does not.

@@ -10,9 +10,12 @@ package observer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,12 +67,17 @@ func newTarget(t *testing.T) target {
 
 // start loads the observer, arms w and runs the reader until the test ends.
 func start(t *testing.T, w Watch) (Observer, <-chan Event) {
+	o, sub := startSub(t, w)
+	return o, sub.C
+}
+
+func startSub(t *testing.T, w Watch) (Observer, *Subscription) {
 	t.Helper()
 	o, err := New()
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	ch, err := o.Add(w)
+	sub, err := o.Add(w)
 	if err != nil {
 		o.Close()
 		t.Fatalf("Add: %v", err)
@@ -84,7 +92,7 @@ func start(t *testing.T, w Watch) (Observer, <-chan Event) {
 		}
 		o.Close()
 	})
-	return o, ch
+	return o, sub
 }
 
 func run(t *testing.T, name string, args ...string) int {
@@ -231,12 +239,146 @@ func TestAddRejectsUnmatchableWatch(t *testing.T) {
 	}
 }
 
-// The same watch cannot be armed twice.
-func TestAddTwice(t *testing.T) {
+// Two checks on the same volume share the kernel watch and each get every
+// event; the watch stays armed until the last one leaves.
+func TestTwoSubscriptions(t *testing.T) {
 	tg := newTarget(t)
 	w := Watch{Dev: tg.dev, MountNS: tg.ns, InitTGID: uint32(os.Getpid()), PIDNS: tg.pidns}
-	o, _ := start(t, w)
-	if _, err := o.Add(w); err != ErrWatchExists {
-		t.Fatalf("second Add: %v, want ErrWatchExists", err)
+	o, first := startSub(t, w)
+	second, err := o.Add(w)
+	if err != nil {
+		t.Fatalf("second Add: %v", err)
+	}
+	run(t, "cat", tg.path)
+	if a, b := opensOf(first.C, tg.ino), opensOf(second.C, tg.ino); len(a) != 1 || len(b) != 1 {
+		t.Fatalf("events: first %d, second %d; want 1 each", len(a), len(b))
+	}
+
+	first.Close()
+	if _, ok := <-first.C; ok {
+		t.Fatal("first subscription's channel still open after Close")
+	}
+	run(t, "cat", tg.path)
+	if got := opensOf(second.C, tg.ino); len(got) != 1 {
+		t.Fatalf("second subscription got %d events after the first left, want 1", len(got))
+	}
+	if first.Dropped()+second.Dropped() != 0 {
+		t.Fatal("events dropped")
+	}
+	assertNoLoss(t, o)
+}
+
+// The same volume and mount namespace cannot be watched for another init.
+func TestAddConflict(t *testing.T) {
+	tg := newTarget(t)
+	w := Watch{Dev: tg.dev, MountNS: tg.ns, InitTGID: uint32(os.Getpid()), PIDNS: tg.pidns}
+	o, _ := startSub(t, w)
+	other := exec.Command("sleep", "30")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { other.Process.Kill(); other.Wait() })
+	w.InitTGID = uint32(other.Process.Pid)
+	if _, err := o.Add(w); !errors.Is(err, ErrWatchConflict) {
+		t.Fatalf("Add for another init: %v, want ErrWatchConflict", err)
+	}
+}
+
+// sharedPIDNamespace starts a pod-like PID namespace: its first process
+// stands in for pause, a sleep for the container's init, and a daemon that
+// double-forks after trigger appears and reads path once it has been
+// reparented to the first process. It returns the host PIDs of the reaper
+// and the init.
+func sharedPIDNamespace(t *testing.T, path, trigger string) (reaper, init int) {
+	t.Helper()
+	script := `sleep 30 & while [ ! -e "$1" ]; do sleep 0.05; done; (sh -c "sleep 0.3; exec cat \"$2\" >/dev/null" &); wait`
+	cmd := exec.Command("unshare", "--pid", "--fork", "sh", "-c", script, "sh", trigger, path)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	children := func(pid int) []int {
+		b, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "task", strconv.Itoa(pid), "children"))
+		var out []int
+		for _, f := range strings.Fields(string(b)) {
+			n, _ := strconv.Atoi(f)
+			out = append(out, n)
+		}
+		return out
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if r := children(cmd.Process.Pid); len(r) == 1 {
+			// The reaper's polling loop starts short sleeps of its own;
+			// the init is the long one.
+			for _, c := range children(r[0]) {
+				b, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(c), "cmdline"))
+				if strings.ReplaceAll(string(b), "\x00", " ") == "sleep 30 " {
+					return r[0], c
+				}
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("PID namespace did not start")
+	return 0, 0
+}
+
+// With shareProcessNamespace a double-forked daemon is reparented to the
+// pod's pause process, not the container's init. It counts when the watch
+// names the sandbox, and only then.
+func TestSharedPIDNamespaceReparented(t *testing.T) {
+	for _, withSandbox := range []bool{true, false} {
+		t.Run(fmt.Sprintf("sandbox=%v", withSandbox), func(t *testing.T) {
+			tg := newTarget(t)
+			trigger := filepath.Join(t.TempDir(), "go")
+			reaper, init := sharedPIDNamespace(t, tg.path, trigger)
+			w := Watch{Dev: tg.dev, MountNS: tg.ns, InitTGID: uint32(init), PIDNS: tg.pidns}
+			if withSandbox {
+				w.SandboxTGID = uint32(reaper)
+			}
+			o, ch := start(t, w)
+			if err := os.WriteFile(trigger, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(500 * time.Millisecond)
+			got := opensOf(ch, tg.ino)
+			if withSandbox && len(got) != 1 {
+				t.Fatalf("got %d events from the reparented daemon, want 1", len(got))
+			}
+			if !withSandbox && len(got) != 0 {
+				t.Fatalf("got %d events without the sandbox, want 0", len(got))
+			}
+			assertNoLoss(t, o)
+		})
+	}
+}
+
+// A sandbox outside the init's PID namespace would admit unrelated
+// processes, so Add refuses it.
+func TestAddRejectsUnsharedSandbox(t *testing.T) {
+	tg := newTarget(t)
+	o, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	other := exec.Command("unshare", "--pid", "--fork", "sleep", "30")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { other.Process.Kill(); other.Wait() })
+	time.Sleep(200 * time.Millisecond)
+	w := Watch{Dev: tg.dev, MountNS: tg.ns, InitTGID: uint32(os.Getpid()), PIDNS: tg.pidns, SandboxTGID: uint32(other.Process.Pid)}
+	// other is unshare itself, still in this namespace; its child is not.
+	b, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(other.Process.Pid), "task", strconv.Itoa(other.Process.Pid), "children"))
+	if f := strings.Fields(string(b)); len(f) == 1 {
+		n, _ := strconv.Atoi(f[0])
+		w.SandboxTGID = uint32(n)
+	} else {
+		t.Fatalf("unshare children: %q", b)
+	}
+	if _, err := o.Add(w); !errors.Is(err, ErrWatchInvalid) {
+		t.Fatalf("Add: %v, want ErrWatchInvalid", err)
 	}
 }

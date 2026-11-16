@@ -2,7 +2,8 @@
 //go:build ignore
 
 // Layer 1: report opens for reading of files on watched volumes, by processes
-// that descend from a watched container's init process.
+// that descend from a watched container's init process (or, in a pod that
+// shares its PID namespace, from the pod's sandbox process).
 //
 // Filters run cheapest first. Events carry (ino, dev); user space matches
 // them against the current revision afterwards, so the program is armed
@@ -61,9 +62,17 @@ struct watch_key {
 // container runtime share (hostPID). task->tgid is the number in the initial
 // namespace, which differs whenever the node itself runs in a PID namespace
 // (kind, nested containers, WSL); so lineage is compared in pidns_inum.
+//
+// sandbox_tgid is the pod's pause process when the pod shares one PID
+// namespace (shareProcessNamespace), else 0. pause is then the namespace's
+// reaper: a daemon that double-forks is reparented to it, not to the
+// container's init, and must still count. exec'd processes descend from the
+// runtime shim either way, so they stay excluded.
 struct watch_val {
-	__u32 init_tgid;  // TGID of the container's init, as the CRI reports it
-	__u32 pidns_inum; // PID namespace init_tgid is numbered in
+	__u32 init_tgid;    // TGID of the container's init, as the CRI reports it
+	__u32 pidns_inum;   // PID namespace init_tgid is numbered in
+	__u32 sandbox_tgid; // pause, numbered like init_tgid; 0 without a shared PID namespace
+	__u32 _pad;
 };
 
 struct {
@@ -141,7 +150,7 @@ static __always_inline __u32 tgid_at(struct task_struct *task, __u32 level)
 
 // descends_from walks real_parent from task. exec'd processes (probes,
 // kubectl exec) are children of the runtime shim, not of the container's
-// init, so the walk never meets init_tgid for them.
+// init or the pod's sandbox, so the walk never meets either for them.
 static __always_inline int descends_from(struct task_struct *task, const struct watch_val *w,
 					 __u32 level)
 {
@@ -150,7 +159,7 @@ static __always_inline int descends_from(struct task_struct *task, const struct 
 		__u32 tgid = tgid_at(p, level);
 		if (tgid == 0)
 			return 0; // left the namespace before meeting init
-		if (tgid == w->init_tgid)
+		if (tgid == w->init_tgid || (w->sandbox_tgid && tgid == w->sandbox_tgid))
 			return 1;
 		if (BPF_CORE_READ(p, tgid) <= 1)
 			return 0;

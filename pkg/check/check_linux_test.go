@@ -30,19 +30,18 @@ const (
 
 type fakeObserver struct {
 	mu   sync.Mutex
-	ch   chan observer.Event
+	sub  *observer.Subscription
 	w    observer.Watch
 	lost uint64
 }
 
-func (f *fakeObserver) Add(w observer.Watch) (<-chan observer.Event, error) {
+func (f *fakeObserver) Add(w observer.Watch) (*observer.Subscription, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.w = w
-	f.ch = make(chan observer.Event, 16)
-	return f.ch, nil
+	f.sub = observer.NewSubscription(16, func(s *observer.Subscription) { s.CloseChan() })
+	return f.sub, nil
 }
-func (f *fakeObserver) Remove(observer.Watch) error   { return nil }
 func (f *fakeObserver) Run(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
 func (f *fakeObserver) Close() error                  { return nil }
 func (f *fakeObserver) Lost() (uint64, error) {
@@ -54,7 +53,7 @@ func (f *fakeObserver) Lost() (uint64, error) {
 func (f *fakeObserver) open(ino uint64, tgid uint32) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ch <- observer.Event{KtimeNs: volume.MonoNow(), Ino: ino, Dev: f.w.Dev, TGID: tgid, MountNS: f.w.MountNS, Comm: "app"}
+	f.sub.Deliver(observer.Event{KtimeNs: volume.MonoNow(), Ino: ino, Dev: f.w.Dev, TGID: tgid, MountNS: f.w.MountNS, Comm: "app"})
 }
 
 type fixture struct {
@@ -142,7 +141,7 @@ func (f *fixture) run(opt Options, during func()) kubestale.Report {
 		// watch time to be added after Add returns.
 		for {
 			f.obs.mu.Lock()
-			armed := f.obs.ch != nil
+			armed := f.obs.sub != nil
 			f.obs.mu.Unlock()
 			if armed {
 				break
@@ -285,7 +284,7 @@ func TestSubPathNeedsNoObserver(t *testing.T) {
 	rep := Check(context.Background(), kubestale.Target{PID: initPID, MountPath: mount, Key: key},
 		Options{ProcRoot: f.proc, Observer: f.obs})
 	want(t, rep, kubestale.NotUpdatable)
-	if f.obs.ch != nil {
+	if f.obs.sub != nil {
 		t.Fatal("observer armed for a subPath mount")
 	}
 }
