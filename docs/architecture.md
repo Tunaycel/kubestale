@@ -78,9 +78,15 @@ runner). Filters run in the kernel, cheapest first:
      shared with all of `/var`). The key then admits every read open the container makes on that
      disk, which in practice means its other disk-backed volumes; its rootfs is overlay, a
      different device. User space drops those events by inode.
-3. The `real_parent` chain reaches the container's init process (its host TGID, from the CRI)
-   within 32 steps. `runc exec` processes (exec probes, `kubectl exec`) descend from the shim,
-   not from init, and are dropped.
+3. The `real_parent` chain reaches the container's init process within 32 steps. `runc exec`
+   processes (exec probes, `kubectl exec`) descend from the shim, not from init, and are
+   dropped. Lineage is compared **in the agent's PID namespace**, not with `task->tgid`: the
+   CRI reports PIDs as the node sees them, and a node that itself runs in a PID namespace
+   (kind, nested containers, WSL) numbers them differently from the kernel's initial
+   namespace. The program finds the namespace's level in `pid->numbers[]` once per open and
+   reads every ancestor's TGID at that level; the event reports the TGID in the same
+   numbering. Comparing `task->tgid` directly was the first design, and it matched nothing on
+   kind or WSL; the observer's integration test found it.
 
 Matching events go to a ring buffer as `(ktime, ino, dev, tgid, comm, f_mode)`. User space
 buffers them and matches them against the revision's inode afterwards. The filter is armed
