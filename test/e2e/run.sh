@@ -64,7 +64,7 @@ host_pid() {
 }
 
 # launch NAME CAPS ARG... runs kubestale with ARGs in a one-shot hostPID pod
-# on the node. The pod is not privileged: it drops every capability and adds
+# on the node, with containerd's CRI socket mounted for -n/--pod targets. The pod is not privileged: it drops every capability and adds
 # CAPS. A scan needs CAP_SYS_PTRACE only, which the kernel requires to read
 # another process's fd table, mountinfo and namespace links (ptrace access
 # mode PTRACE_MODE_READ).
@@ -93,6 +93,11 @@ spec:
         readOnlyRootFilesystem: true
         seccompProfile: { type: RuntimeDefault }
         capabilities: { drop: ["ALL"], add: $caps }
+      volumeMounts:
+        - { name: cri, mountPath: /run/containerd/containerd.sock, readOnly: true }
+  volumes:
+    - name: cri
+      hostPath: { path: /run/containerd/containerd.sock, type: Socket }
 EOF
 }
 
@@ -145,12 +150,12 @@ L1_CAPS='["BPF", "PERFMON", "SYS_ADMIN", "SYS_PTRACE"]'
 declare -A check_desc check_want check_exit
 
 # arm ID DESCRIPTION POD MOUNT KEY VERDICT EXIT starts a check before the
-# rotation and returns once it reports that it is armed.
+# rotation and returns once it reports that it is armed. The check finds the
+# container through the CRI by pod name.
 arm() {
-	local id=$1 name="check-${1,,}" pid
+	local id=$1 name="check-${1,,}"
 	check_desc[$id]=$2 check_want[$id]=$6 check_exit[$id]=$7
-	pid=$(host_pid "$3")
-	launch "$name" "$L1_CAPS" check --pid "$pid" --mount "$4" --key "$5" --wait "${TIMEOUT}s" --window "${WINDOW}s"
+	launch "$name" "$L1_CAPS" check -n "$NS" --pod "$3" --mount "$4" --key "$5" --wait "${TIMEOUT}s" --window "${WINDOW}s"
 	for _ in $(seq 60); do
 		if k -n "$NS" logs "$name" 2>/dev/null | grep -q 'armed on'; then
 			log "$id armed on $3:$4/$5"
@@ -181,6 +186,15 @@ expect E03 "path that is not a mount" holder /etc/does-not-exist INCONCLUSIVE 3
 expect E04 "ConfigMap holder before rotation holds the current file" cfg-holder /etc/cfg NO_OLD_REVISION_HELD 0
 expect E05 "ConfigMap subPath is never updated" cfg-holder /etc/one/app.yaml NOT_UPDATABLE 1
 expect E06 "projected holder before rotation holds the current file" projected-holder /etc/bundle NO_OLD_REVISION_HELD 0
+
+# E18: the same scan as E01, with the container found through the CRI by pod
+# name instead of crictl's PID.
+launch scan-e18 '["SYS_PTRACE"]' scan -n "$NS" --pod holder --mount /etc/secret
+collect scan-e18
+record E18 "scan resolves the container by pod name through the CRI" NO_OLD_REVISION_HELD 0
+if ! grep -q "\"pid\": $(host_pid holder)," <<<"$SCAN_REPORT"; then
+	fail E18 "the CRI-resolved PID differs from crictl's"
+fi
 
 # --- Layer 1: armed before the rotation --------------------------------------
 

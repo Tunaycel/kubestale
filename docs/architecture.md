@@ -119,11 +119,21 @@ deploy/                DaemonSet for the agent mode
 
 ### Target resolution
 
-Input: namespace, pod, container, and either a Secret/ConfigMap name and key or a mount path.
+Input: namespace, pod, container (optional when the pod runs one), a mount path and a key.
+`--pid` skips the CRI for nodes without one.
 
-1. Read the pod spec: Secret name to volume name to `mountPath`; projected volumes list several
-   sources.
-2. Ask the CRI (`ContainerStatus`, verbose) for the init process's host PID.
+1. Ask the CRI for the running container with the kubelet's labels
+   (`io.kubernetes.pod.namespace`, `io.kubernetes.pod.name`, `io.kubernetes.container.name`),
+   then for its verbose `ContainerStatus`: the init PID is `pid` in the JSON under `info`, the
+   restart count is `metadata.attempt`, and `mounts` lists every bind mount with its host path.
+   containerd and CRI-O both report it this way; the socket is the first of containerd's,
+   CRI-O's and k3s's that exists, or `--cri-endpoint`.
+2. The mount path must be one of the container's CRI mounts. Its host path names the volume
+   plugin and the volume (`.../volumes/kubernetes.io~secret/<volume>`; a subPath is
+   `.../volume-subpaths/<volume>/<container>/<index>`). Only the part after the pod UID is
+   matched, since the kubelet root differs between distributions.
+   Mapping a Secret's name to the volume needs the pod spec from the API server; that arrives
+   with `client-go`.
 3. Read `/proc/<pid>/ns/mnt` and `/proc/<pid>/mountinfo`. The volume's mount gives its device and
    tells whether it is a `subPath`. A whole volume is mounted at its root; for a subPath the
    kubelet resolves the key's symlinks and bind-mounts the file inside one revision directory, so
@@ -138,7 +148,9 @@ Input: namespace, pod, container, and either a Secret/ConfigMap name and key or 
    whose root differs between distributions (k3s, MicroK8s).
 
 A container restart changes the init PID; it is detected and reported as `INCONCLUSIVE` with the
-restart named, never as a negative verdict.
+restart named, never as a negative verdict. `check` detects it twice: the init's start time, and,
+when the target came from the CRI, a second lookup after the window whose container ID or restart
+count differs (or finds no running container).
 
 ### Revision watcher
 
