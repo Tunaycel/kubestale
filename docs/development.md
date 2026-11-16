@@ -14,7 +14,7 @@ Unit tests use mountinfo lines captured from a running cluster.
 | Kernel | `/sys/kernel/btf/vmlinux` | CO-RE relocations resolve against the running kernel | 6.0 MB BTF |
 | Kernel | `CONFIG_BPF_SYSCALL`, `CONFIG_BPF_JIT`, `CONFIG_DEBUG_INFO_BTF` | load and JIT the program | `y` |
 | Kernel | `CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS` | BPF trampoline behind `fexit` | `y` |
-| Toolchain | Go 1.26+ | module language version; the oldest Go release still receiving security fixes | 1.26.8 (Linux), 1.27 (Windows) |
+| Toolchain | Go 1.26+ | module language version; the oldest Go release still receiving security fixes | 1.26.11 (Linux, `toolchain` in go.mod), 1.27 (Windows) |
 | Toolchain | clang 14+ with the BPF target | compiles `bpf/kubestale.bpf.c` | 21.1.8 |
 | Toolchain | libbpf headers (`libbpf-dev`) | `bpf_helpers.h`, `bpf_tracing.h`, `bpf_core_read.h` | Ubuntu 26.04 package |
 | Toolchain | bpftool 7+ | verifier log, attach, run-time statistics | 7.7.0 |
