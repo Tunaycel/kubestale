@@ -1,31 +1,102 @@
 // Package resolve turns a pod and container name into what the observers
-// need: the container's init PID on the host and the volume's mount path.
+// need: the container's init PID on the node, its restart count and the
+// volumes it mounts.
 //
-// v0.2. The init PID comes from the CRI (containerd ContainerStatus, verbose
-// info.pid), never from "PID 1 of the namespace": with shareProcessNamespace
-// the pod's PID 1 is the pause process.
+// The init PID comes from the CRI (ContainerStatus, verbose: info.pid),
+// never from "PID 1 of the namespace": with shareProcessNamespace the pod's
+// PID 1 is the pause process. The PID is numbered in the node's PID
+// namespace, so the caller must run with hostPID.
 package resolve
 
-import "context"
+import (
+	"context"
+	"path"
+	"strings"
+)
 
 // Container identifies a running container on this node.
 type Container struct {
 	Namespace, Pod, Name string
 	ContainerID          string
-	InitPID              int // host PID
-	RestartCount         int
+	InitPID              int // in the node's PID namespace
+	RestartCount         int // CRI metadata.attempt
+	Mounts               []Mount
 }
 
-// Volume maps a Secret or ConfigMap to where the container sees it.
-type Volume struct {
-	Source    string // Secret or ConfigMap name
-	Key       string
-	MountPath string // inside the container
-	Immutable bool
+// Mount is one of the container's mounts as the CRI reports it.
+type Mount struct {
+	ContainerPath string
+	HostPath      string
 }
 
-// Resolver finds containers and their volumes.
+// VolumeKind is the kubelet volume plugin behind a mount, read from its
+// host path, or "" when the mount is not a pod volume.
+type VolumeKind string
+
+const (
+	Secret      VolumeKind = "secret"
+	ConfigMap   VolumeKind = "configmap"
+	Projected   VolumeKind = "projected"
+	DownwardAPI VolumeKind = "downward-api"
+	// SubPath: the kubelet bind-mounts one file of a volume, and the CRI
+	// path does not say which plugin it came from.
+	SubPath VolumeKind = "subpath"
+	Other   VolumeKind = "other"
+)
+
+// Kind classifies the mount by the kubelet's layout of its host path:
+// /var/lib/kubelet/pods/<uid>/volumes/kubernetes.io~<plugin>/<volume> and
+// /var/lib/kubelet/pods/<uid>/volume-subpaths/<volume>/<container>/<index>.
+// The kubelet root can differ (k3s, MicroK8s), so only the part after the
+// pod UID is matched.
+func (m Mount) Kind() VolumeKind {
+	parts := strings.Split(path.Clean(m.HostPath), "/")
+	for i := 0; i+1 < len(parts); i++ {
+		switch parts[i] {
+		case "volume-subpaths":
+			return SubPath
+		case "volumes":
+			switch strings.TrimPrefix(parts[i+1], "kubernetes.io~") {
+			case "secret":
+				return Secret
+			case "configmap":
+				return ConfigMap
+			case "projected":
+				return Projected
+			case "downward-api":
+				return DownwardAPI
+			}
+			return Other
+		}
+	}
+	return ""
+}
+
+// VolumeName is the pod volume's name, the last element of a whole-volume
+// mount's host path, or "" for anything else.
+func (m Mount) VolumeName() string {
+	switch m.Kind() {
+	case "", SubPath, Other:
+		return ""
+	}
+	return path.Base(path.Clean(m.HostPath))
+}
+
+// MountAt returns the container's mount at containerPath.
+func (c Container) MountAt(containerPath string) (Mount, bool) {
+	want := path.Clean(containerPath)
+	for _, m := range c.Mounts {
+		if path.Clean(m.ContainerPath) == want {
+			return m, true
+		}
+	}
+	return Mount{}, false
+}
+
+// Resolver finds containers on this node.
 type Resolver interface {
+	// Container finds the running container. An empty name selects the
+	// pod's only running container.
 	Container(ctx context.Context, namespace, pod, name string) (Container, error)
-	Volume(ctx context.Context, c Container, source, key string) (Volume, error)
+	Close() error
 }

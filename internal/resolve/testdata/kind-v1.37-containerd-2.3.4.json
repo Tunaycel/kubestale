@@ -1,0 +1,134 @@
+{
+  "holder": {
+    "id": "09d4eb41b0b635b47f693414d04d1b30b49fb256a0586b991a8f7a13eff1e7f1",
+    "metadata": {
+      "attempt": 0,
+      "name": "app"
+    },
+    "labels": {
+      "io.kubernetes.container.name": "app",
+      "io.kubernetes.pod.name": "holder",
+      "io.kubernetes.pod.namespace": "kubestale-e2e",
+      "io.kubernetes.pod.uid": "3d506813-fd4a-470f-b2c5-f3b865ac69b7"
+    },
+    "mounts": [
+      {
+        "containerPath": "/etc/secret",
+        "hostPath": "/var/lib/kubelet/pods/3d506813-fd4a-470f-b2c5-f3b865ac69b7/volumes/kubernetes.io~secret/secret"
+      },
+      {
+        "containerPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "hostPath": "/var/lib/kubelet/pods/3d506813-fd4a-470f-b2c5-f3b865ac69b7/volumes/kubernetes.io~projected/kube-api-access-7cnlx"
+      },
+      {
+        "containerPath": "/etc/hosts",
+        "hostPath": "/var/lib/kubelet/pods/3d506813-fd4a-470f-b2c5-f3b865ac69b7/etc-hosts"
+      },
+      {
+        "containerPath": "/dev/termination-log",
+        "hostPath": "/var/lib/kubelet/pods/3d506813-fd4a-470f-b2c5-f3b865ac69b7/containers/app/8c47016c"
+      }
+    ],
+    "info": "{\"pid\": 2743, \"runtimeType\": \"io.containerd.runc.v2\", \"sandboxID\": \"8adaa15b7e297a493f03c3b3e6b4eed95c4df96f607128c9bc0a7c736e2441e0\", \"snapshotter\": \"overlayfs\"}"
+  },
+  "subpath": {
+    "id": "09d7a65d159d6fa62a7231afead3e9ac7dd17771e9b7ea7282c7fe897a1d7b5a",
+    "metadata": {
+      "attempt": 0,
+      "name": "app"
+    },
+    "labels": {
+      "io.kubernetes.container.name": "app",
+      "io.kubernetes.pod.name": "subpath",
+      "io.kubernetes.pod.namespace": "kubestale-e2e",
+      "io.kubernetes.pod.uid": "6b39c0fa-5800-4e7f-b33a-3a2bae05979e"
+    },
+    "mounts": [
+      {
+        "containerPath": "/etc/app/password",
+        "hostPath": "/var/lib/kubelet/pods/6b39c0fa-5800-4e7f-b33a-3a2bae05979e/volume-subpaths/secret/app/0"
+      },
+      {
+        "containerPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "hostPath": "/var/lib/kubelet/pods/6b39c0fa-5800-4e7f-b33a-3a2bae05979e/volumes/kubernetes.io~projected/kube-api-access-z6tdm"
+      },
+      {
+        "containerPath": "/etc/hosts",
+        "hostPath": "/var/lib/kubelet/pods/6b39c0fa-5800-4e7f-b33a-3a2bae05979e/etc-hosts"
+      },
+      {
+        "containerPath": "/dev/termination-log",
+        "hostPath": "/var/lib/kubelet/pods/6b39c0fa-5800-4e7f-b33a-3a2bae05979e/containers/app/b50ff055"
+      }
+    ],
+    "info": "{\"pid\": 2805, \"runtimeType\": \"io.containerd.runc.v2\", \"sandboxID\": \"5d1456d85215432657afabd0a7cb7089b530417f46b4e7d21c66f442600471c4\", \"snapshotter\": \"overlayfs\"}"
+  },
+  "projected-holder": {
+    "id": "36e018482c1143bc60522399f5b360c08f243e197fcc179701e8ffbe8ce02566",
+    "metadata": {
+      "attempt": 0,
+      "name": "app"
+    },
+    "labels": {
+      "io.kubernetes.container.name": "app",
+      "io.kubernetes.pod.name": "projected-holder",
+      "io.kubernetes.pod.namespace": "kubestale-e2e",
+      "io.kubernetes.pod.uid": "c2657b15-8962-4d96-973b-2f50d0fc034b"
+    },
+    "mounts": [
+      {
+        "containerPath": "/etc/bundle",
+        "hostPath": "/var/lib/kubelet/pods/c2657b15-8962-4d96-973b-2f50d0fc034b/volumes/kubernetes.io~projected/bundle"
+      },
+      {
+        "containerPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "hostPath": "/var/lib/kubelet/pods/c2657b15-8962-4d96-973b-2f50d0fc034b/volumes/kubernetes.io~projected/kube-api-access-9z4wk"
+      },
+      {
+        "containerPath": "/etc/hosts",
+        "hostPath": "/var/lib/kubelet/pods/c2657b15-8962-4d96-973b-2f50d0fc034b/etc-hosts"
+      },
+      {
+        "containerPath": "/dev/termination-log",
+        "hostPath": "/var/lib/kubelet/pods/c2657b15-8962-4d96-973b-2f50d0fc034b/containers/app/448cb384"
+      }
+    ],
+    "info": "{\"pid\": 2905, \"runtimeType\": \"io.containerd.runc.v2\", \"sandboxID\": \"59eeef4a6b62525c620065004131685eb98e0d165793ed38c34886fddd42b61a\", \"snapshotter\": \"overlayfs\"}"
+  },
+  "cfg-holder": {
+    "id": "804dd8381c5794a3674370724f324a34f7a8677820b5be4f8d4b5fc5234021da",
+    "metadata": {
+      "attempt": 0,
+      "name": "app"
+    },
+    "labels": {
+      "io.kubernetes.container.name": "app",
+      "io.kubernetes.pod.name": "cfg-holder",
+      "io.kubernetes.pod.namespace": "kubestale-e2e",
+      "io.kubernetes.pod.uid": "70bd3de1-d2c6-492e-b1d9-063dd0f7d835"
+    },
+    "mounts": [
+      {
+        "containerPath": "/etc/cfg",
+        "hostPath": "/var/lib/kubelet/pods/70bd3de1-d2c6-492e-b1d9-063dd0f7d835/volumes/kubernetes.io~configmap/cfg"
+      },
+      {
+        "containerPath": "/etc/one/app.yaml",
+        "hostPath": "/var/lib/kubelet/pods/70bd3de1-d2c6-492e-b1d9-063dd0f7d835/volume-subpaths/cfg/app/1"
+      },
+      {
+        "containerPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "hostPath": "/var/lib/kubelet/pods/70bd3de1-d2c6-492e-b1d9-063dd0f7d835/volumes/kubernetes.io~projected/kube-api-access-6j2x5"
+      },
+      {
+        "containerPath": "/etc/hosts",
+        "hostPath": "/var/lib/kubelet/pods/70bd3de1-d2c6-492e-b1d9-063dd0f7d835/etc-hosts"
+      },
+      {
+        "containerPath": "/dev/termination-log",
+        "hostPath": "/var/lib/kubelet/pods/70bd3de1-d2c6-492e-b1d9-063dd0f7d835/containers/app/dfd207c4"
+      }
+    ],
+    "info": "{\"pid\": 2875, \"runtimeType\": \"io.containerd.runc.v2\", \"sandboxID\": \"dd06447273c2bd5bd32f316108705781feaeea6a9b3573431485af58f426e6a3\", \"snapshotter\": \"overlayfs\"}"
+  }
+}

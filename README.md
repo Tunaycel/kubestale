@@ -25,19 +25,21 @@ does not show what the application does with the value. See
 
 ```bash
 # On the node, as root: does any process of the container hold an old revision?
-kubestale scan --pid <host pid of the container> --mount /etc/secret
+kubestale scan -n prod --pod api-7f9c --mount /etc/secret
 ```
 
 ```bash
 # On the node, as root, before the rotation: did the app open the new revision
 # within 60 s of the kubelet's swap? Rotate once it prints "armed on".
-kubestale check --pid <host pid of the container's init> --mount /etc/secret --key password \
+kubestale check -n prod --pod api-7f9c --container api --mount /etc/secret --key password \
   --wait 5m --window 60s
 ```
 
-`--pid` must be the container's init process as the CRI reports it (`crictl inspect`, `info.pid`),
-not any process in the container: opens count only from that process and its descendants, so an
-exec probe's read never does.
+The container is found through the runtime's CRI socket (containerd, CRI-O, k3s), so kubestale
+needs `hostPID` and the socket. `--container` may be omitted when the pod runs one container.
+Without a CRI, `--pid` takes the container's init process as the node numbers it (`crictl
+inspect`, `info.pid`); not any process in the container: opens count only from the init and its
+descendants, so an exec probe's read never does.
 
 Exit codes: 0 nothing stale found, 1 stale or non-updatable file, 2 usage error,
 3 inconclusive or unsupported.

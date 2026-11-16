@@ -1,0 +1,157 @@
+package resolve
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	runtimeapi "k8s.io/cri-api/pkg/apis/runtime/v1"
+)
+
+// DefaultEndpoints are tried in order when no endpoint is given: containerd,
+// CRI-O, k3s's embedded containerd.
+var DefaultEndpoints = []string{
+	"/run/containerd/containerd.sock",
+	"/var/run/crio/crio.sock",
+	"/run/k3s/containerd/containerd.sock",
+}
+
+// Labels the kubelet sets on every container it creates.
+const (
+	labelNamespace = "io.kubernetes.pod.namespace"
+	labelPod       = "io.kubernetes.pod.name"
+	labelContainer = "io.kubernetes.container.name"
+)
+
+// ErrNotFound: no running container matched.
+var ErrNotFound = errors.New("no running container matched")
+
+// CRI resolves containers through the container runtime's CRI socket.
+type CRI struct {
+	conn *grpc.ClientConn
+	rt   runtimeapi.RuntimeServiceClient
+}
+
+var _ Resolver = (*CRI)(nil)
+
+// DialCRI connects to the runtime's socket. An empty endpoint picks the
+// first of DefaultEndpoints that exists. The connection is lazy; the first
+// call reports an unreachable runtime.
+func DialCRI(endpoint string) (*CRI, error) {
+	if endpoint == "" {
+		for _, e := range DefaultEndpoints {
+			if _, err := os.Stat(e); err == nil {
+				endpoint = e
+				break
+			}
+		}
+		if endpoint == "" {
+			return nil, fmt.Errorf("no CRI socket found (tried %s); pass --cri-endpoint", strings.Join(DefaultEndpoints, ", "))
+		}
+	}
+	conn, err := grpc.NewClient("unix://"+strings.TrimPrefix(endpoint, "unix://"),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, fmt.Errorf("CRI %s: %w", endpoint, err)
+	}
+	return &CRI{conn: conn, rt: runtimeapi.NewRuntimeServiceClient(conn)}, nil
+}
+
+func (c *CRI) Close() error { return c.conn.Close() }
+
+// Container finds the running container by the kubelet's labels and reads
+// its verbose status.
+func (c *CRI) Container(ctx context.Context, namespace, pod, name string) (Container, error) {
+	sel := map[string]string{labelNamespace: namespace, labelPod: pod}
+	if name != "" {
+		sel[labelContainer] = name
+	}
+	list, err := c.rt.ListContainers(ctx, &runtimeapi.ListContainersRequest{Filter: &runtimeapi.ContainerFilter{
+		State:         &runtimeapi.ContainerStateValue{State: runtimeapi.ContainerState_CONTAINER_RUNNING},
+		LabelSelector: sel,
+	}})
+	if err != nil {
+		return Container{}, fmt.Errorf("CRI ListContainers: %w", err)
+	}
+	id, err := pick(list.Containers, namespace, pod, name)
+	if err != nil {
+		return Container{}, err
+	}
+	st, err := c.rt.ContainerStatus(ctx, &runtimeapi.ContainerStatusRequest{ContainerId: id, Verbose: true})
+	if err != nil {
+		return Container{}, fmt.Errorf("CRI ContainerStatus %s: %w", id, err)
+	}
+	return fromStatus(st, namespace, pod)
+}
+
+// pick selects the one running container, or says why there is none.
+func pick(cs []*runtimeapi.Container, namespace, pod, name string) (string, error) {
+	who := namespace + "/" + pod
+	if name != "" {
+		who += " container " + name
+	}
+	switch len(cs) {
+	case 0:
+		return "", fmt.Errorf("%w on this node: %s", ErrNotFound, who)
+	case 1:
+		return cs[0].Id, nil
+	}
+	if name != "" {
+		return "", fmt.Errorf("%d running containers for %s", len(cs), who)
+	}
+	names := make([]string, len(cs))
+	for i, c := range cs {
+		names[i] = c.GetMetadata().GetName()
+	}
+	sort.Strings(names)
+	return "", fmt.Errorf("pod %s has %d running containers (%s); pass --container", who, len(cs), strings.Join(names, ", "))
+}
+
+// fromStatus reads the fields kubestale needs from a verbose status. The
+// init PID is in the runtime-specific info map, under "info" as JSON, in
+// both containerd and CRI-O.
+func fromStatus(st *runtimeapi.ContainerStatusResponse, namespace, pod string) (Container, error) {
+	s := st.GetStatus()
+	if s == nil {
+		return Container{}, errors.New("CRI ContainerStatus: empty status")
+	}
+	pid, err := initPID(st.GetInfo())
+	if err != nil {
+		return Container{}, fmt.Errorf("container %s: %w", s.GetId(), err)
+	}
+	c := Container{
+		Namespace:    namespace,
+		Pod:          pod,
+		Name:         s.GetMetadata().GetName(),
+		ContainerID:  s.GetId(),
+		InitPID:      pid,
+		RestartCount: int(s.GetMetadata().GetAttempt()),
+	}
+	for _, m := range s.GetMounts() {
+		c.Mounts = append(c.Mounts, Mount{ContainerPath: m.GetContainerPath(), HostPath: m.GetHostPath()})
+	}
+	return c, nil
+}
+
+func initPID(info map[string]string) (int, error) {
+	raw, ok := info["info"]
+	if !ok {
+		return 0, errors.New("verbose status has no info; the runtime does not report the init PID")
+	}
+	var v struct {
+		PID int `json:"pid"`
+	}
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		return 0, fmt.Errorf("parse verbose info: %w", err)
+	}
+	if v.PID <= 0 {
+		return 0, errors.New("verbose info has no init PID; the container is not running")
+	}
+	return v.PID, nil
+}
