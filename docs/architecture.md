@@ -242,7 +242,8 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
 - cgroup v1 and v2 both work: no cgroup ID is used.
 
 Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the verifier processes
-6059 instructions (64-byte stack) and the program adds about 139 ns per `open` system-wide. See [development.md](development.md#measured-results).
+6059 instructions (64-byte stack) and the program adds about 139 ns per `open` system-wide; on
+Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [development.md](development.md#measured-results).
 
 ## 7. Known limits
 
