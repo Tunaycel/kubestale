@@ -16,7 +16,10 @@ type Target struct {
 	Container string `json:"container,omitempty"`
 	PID       int    `json:"pid"`
 	MountPath string `json:"mount_path"`
-	Key       string `json:"key,omitempty"`
+	// Source is the Secret or ConfigMap ("secret/db-creds") when the target
+	// was named by it; Key is then the key's file inside the volume.
+	Source string `json:"source,omitempty"`
+	Key    string `json:"key,omitempty"`
 }
 
 // Evidence is everything a verdict was decided from. A field the run did not
@@ -27,6 +30,9 @@ type Evidence struct {
 	FSType    string `json:"fs_type,omitempty"`
 	SubPath   bool   `json:"sub_path"`
 	Immutable bool   `json:"immutable"`
+	// ImmutableUnknown: the source was named but the API server did not
+	// allow reading it, so Immutable was not determined.
+	ImmutableUnknown bool `json:"immutable_unknown,omitempty"`
 	// For a subPath: the AtomicWriter revision the mount is pinned to, and
 	// whether the kubelet has deleted it since (a later rotation happened).
 	PinnedRevision        string `json:"pinned_revision,omitempty"`

@@ -179,3 +179,105 @@ spec:
   volumes:
     - name: cfg
       configMap: { name: app-config }
+---
+# Projects the key under another path through items: password appears as
+# db/pass. Looking the key up by name must find that file.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: renamed
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "while true; do cat /etc/renamed/db/pass >/dev/null; sleep 2; done"]
+      volumeMounts:
+        - { name: renamed, mountPath: /etc/renamed, readOnly: true }
+  volumes:
+    - name: renamed
+      secret:
+        secretName: app-secret
+        items:
+          - { key: password, path: db/pass }
+---
+# An immutable Secret: the kubelet never updates its volume.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: frozen
+  namespace: kubestale-e2e
+immutable: true
+stringData:
+  token: revision-1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: frozen-holder
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "exec 3</etc/frozen/token && exec sleep 2147483647"]
+      volumeMounts:
+        - { name: frozen, mountPath: /etc/frozen, readOnly: true }
+  volumes:
+    - name: frozen
+      secret: { secretName: frozen }
+---
+# kubestale's identity in the suite: it reads pod specs, and Secrets and
+# ConfigMaps for their immutable flag.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubestale
+  namespace: kubestale-e2e
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubestale
+  namespace: kubestale-e2e
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "secrets", "configmaps"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubestale
+  namespace: kubestale-e2e
+subjects:
+  - { kind: ServiceAccount, name: kubestale, namespace: kubestale-e2e }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: kubestale }
+---
+# The same without access to Secrets and ConfigMaps: immutability is unknown.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubestale-pods-only
+  namespace: kubestale-e2e
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubestale-pods-only
+  namespace: kubestale-e2e
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubestale-pods-only
+  namespace: kubestale-e2e
+subjects:
+  - { kind: ServiceAccount, name: kubestale-pods-only, namespace: kubestale-e2e }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: kubestale-pods-only }

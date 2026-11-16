@@ -132,8 +132,19 @@ Input: namespace, pod, container (optional when the pod runs one), a mount path 
    plugin and the volume (`.../volumes/kubernetes.io~secret/<volume>`; a subPath is
    `.../volume-subpaths/<volume>/<container>/<index>`). Only the part after the pod UID is
    matched, since the kubelet root differs between distributions.
-   Mapping a Secret's name to the volume needs the pod spec from the API server; that arrives
-   with `client-go`.
+3. With `--secret` or `--configmap` instead of `--mount`, the pod spec comes from the API server.
+   Its UID must equal the CRI's `io.kubernetes.pod.uid` label, so a pod recreated under the same
+   name is refused. Every volume that projects the object is found: a `secret` or `configMap`
+   volume, or a source of a `projected` one. An `items` list projects only the keys it names,
+   under their mapped paths, so the key `password` with `items: [{key: password, path: db/pass}]`
+   is the file `db/pass`. The container's mounts of those volumes give the mount path; one that
+   mounts exactly the key's file by `subPath` is reported `NOT_UPDATABLE`. A whole-volume mount
+   is preferred to a subPath; several whole mounts need `--mount`. `subPathExpr` is refused.
+4. The object's `immutable` flag is read. An immutable Secret or ConfigMap is `NOT_UPDATABLE`;
+   `check` reports it at once instead of waiting for a rotation that cannot happen. Without
+   `get` on Secrets the flag is reported unknown (`immutable_unknown`) and the run goes on:
+   an immutable volume is never rotated, so it can only end in `INCONCLUSIVE`, never in a false
+   negative.
 3. Read `/proc/<pid>/ns/mnt` and `/proc/<pid>/mountinfo`. The volume's mount gives its device and
    tells whether it is a `subPath`. A whole volume is mounted at its root; for a subPath the
    kubelet resolves the key's symlinks and bind-mounts the file inside one revision directory, so
@@ -216,6 +227,9 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
   verdict (scenario E12).
 - Layer 1: kernel with BTF; `fexit` (x86_64 5.5+, arm64 about 6.0+); `CAP_BPF` and `CAP_PERFMON`,
   in practice `CAP_SYS_ADMIN`. Without them, Layer 1 reports `UNSUPPORTED` and Layer 0 still runs.
+- Naming the volume by Secret or ConfigMap: `get` on pods; `get` on secrets and configmaps for
+  the immutable flag. Reading a Secret transfers its data, which kubestale discards; a
+  deployment that does not want that grants pods only and accepts `immutable_unknown`.
 - cgroup v1 and v2 both work: no cgroup ID is used.
 
 Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the verifier processes

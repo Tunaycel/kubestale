@@ -60,7 +60,7 @@ func TestFromStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.InitPID != 2743 || c.Name != "app" || c.RestartCount != 0 || c.ContainerID == "" {
+	if c.InitPID != 2743 || c.Name != "app" || c.RestartCount != 0 || c.ContainerID == "" || c.PodUID != "3d506813-fd4a-470f-b2c5-f3b865ac69b7" {
 		t.Fatalf("container %+v", c)
 	}
 	m, ok := c.MountAt("/etc/secret/")

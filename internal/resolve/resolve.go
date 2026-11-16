@@ -17,6 +17,7 @@ import (
 // Container identifies a running container on this node.
 type Container struct {
 	Namespace, Pod, Name string
+	PodUID               string // the kubelet's io.kubernetes.pod.uid label
 	ContainerID          string
 	InitPID              int // in the node's PID namespace
 	RestartCount         int // CRI metadata.attempt

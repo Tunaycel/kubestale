@@ -64,7 +64,9 @@ host_pid() {
 }
 
 # launch NAME CAPS ARG... runs kubestale with ARGs in a one-shot hostPID pod
-# on the node, with containerd's CRI socket mounted for -n/--pod targets. The pod is not privileged: it drops every capability and adds
+# on the node, with containerd's CRI socket mounted for -n/--pod targets. It
+# runs as the ServiceAccount $SA (default kubestale), which may read pod
+# specs, Secrets and ConfigMaps in the suite's namespace. The pod is not privileged: it drops every capability and adds
 # CAPS. A scan needs CAP_SYS_PTRACE only, which the kernel requires to read
 # another process's fd table, mountinfo and namespace links (ptrace access
 # mode PTRACE_MODE_READ).
@@ -79,6 +81,7 @@ kind: Pod
 metadata: { name: $name, namespace: $NS }
 spec:
   nodeName: $NODE
+  serviceAccountName: ${SA:-kubestale}
   hostPID: true
   restartPolicy: Never
   containers:
@@ -149,16 +152,17 @@ expect() {
 L1_CAPS='["BPF", "PERFMON", "SYS_ADMIN", "SYS_PTRACE"]'
 declare -A check_desc check_want check_exit
 
-# arm ID DESCRIPTION POD MOUNT KEY VERDICT EXIT starts a check before the
-# rotation and returns once it reports that it is armed. The check finds the
-# container through the CRI by pod name.
+# arm ID DESCRIPTION POD VOLFLAG VOLUME KEY VERDICT EXIT starts a check before
+# the rotation and returns once it reports that it is armed. The check finds
+# the container through the CRI by pod name; VOLFLAG is --mount, --secret or
+# --configmap.
 arm() {
 	local id=$1 name="check-${1,,}"
-	check_desc[$id]=$2 check_want[$id]=$6 check_exit[$id]=$7
-	launch "$name" "$L1_CAPS" check -n "$NS" --pod "$3" --mount "$4" --key "$5" --wait "${TIMEOUT}s" --window "${WINDOW}s"
+	check_desc[$id]=$2 check_want[$id]=$7 check_exit[$id]=$8
+	launch "$name" "$L1_CAPS" check -n "$NS" --pod "$3" "$4" "$5" --key "$6" --wait "${TIMEOUT}s" --window "${WINDOW}s"
 	for _ in $(seq 60); do
 		if k -n "$NS" logs "$name" 2>/dev/null | grep -q 'armed on'; then
-			log "$id armed on $3:$4/$5"
+			log "$id armed on $3 $4 $5 key $6"
 			return
 		fi
 		case $(k -n "$NS" get pod "$name" -o jsonpath='{.status.phase}') in Succeeded | Failed) break ;; esac
@@ -196,13 +200,41 @@ if ! grep -q "\"pid\": $(host_pid holder)," <<<"$SCAN_REPORT"; then
 	fail E18 "the CRI-resolved PID differs from crictl's"
 fi
 
+# --- volumes named by Secret, from the pod spec ------------------------------
+
+# pod_scan ID DESCRIPTION VERDICT EXIT ARG... runs kubestale with ARGs, which
+# name the target by pod and the volume by Secret.
+pod_scan() {
+	local id=$1 desc=$2 want=$3 want_exit=$4
+	shift 4
+	launch "scan-${id,,}" '["SYS_PTRACE"]' "$@"
+	collect "scan-${id,,}"
+	record "$id" "$desc" "$want" "$want_exit"
+}
+
+pod_scan E19 "Secret named instead of its mount path" NO_OLD_REVISION_HELD 0 scan -n "$NS" --pod holder --secret app-secret
+if ! grep -q '"mount_path": "/etc/secret"' <<<"$SCAN_REPORT" || ! grep -q '"source": "secret/app-secret"' <<<"$SCAN_REPORT"; then
+	fail E19 "the pod spec did not lead to /etc/secret"
+fi
+pod_scan E20 "Secret key mounted by subPath, found from the spec" NOT_UPDATABLE 1 scan -n "$NS" --pod subpath --secret app-secret --key password
+pod_scan E21 "immutable Secret is never updated" NOT_UPDATABLE 1 scan -n "$NS" --pod frozen-holder --secret frozen
+if ! grep -q '"immutable": true' <<<"$SCAN_REPORT"; then
+	fail E21 "the report does not mark the Secret immutable"
+fi
+pod_scan E22 "check on an immutable Secret returns without waiting" NOT_UPDATABLE 1 check -n "$NS" --pod frozen-holder --secret frozen --key token
+SA=kubestale-pods-only pod_scan E23 "no access to Secrets: immutability unknown, verdict unchanged" NO_OLD_REVISION_HELD 0 scan -n "$NS" --pod holder --secret app-secret
+if ! grep -q '"immutable_unknown": true' <<<"$SCAN_REPORT"; then
+	fail E23 "the report does not say immutability is unknown"
+fi
+
 # --- Layer 1: armed before the rotation --------------------------------------
 
-arm E13 "app spawns a child that rereads the Secret" rereader /etc/secret password OPENED_NEW_REVISION 0
-arm E14 "app reloads on inotify within milliseconds" reloader /etc/secret password OPENED_NEW_REVISION 0
-arm E15 "holder never rereads; an exec probe reads the file" holder /etc/secret password HOLDS_OLD_REVISION 1
-arm E16 "app read the file once at startup and closed it" reader-once /etc/secret password NOT_OPENED_WITHIN_WINDOW 1
-arm E17 "app rereads a disk-backed ConfigMap" cfg-rereader /etc/cfg app.yaml OPENED_NEW_REVISION 0
+arm E13 "app spawns a child that rereads the Secret" rereader --secret app-secret password OPENED_NEW_REVISION 0
+arm E14 "app reloads on inotify within milliseconds" reloader --mount /etc/secret password OPENED_NEW_REVISION 0
+arm E15 "holder never rereads; an exec probe reads the file" holder --mount /etc/secret password HOLDS_OLD_REVISION 1
+arm E16 "app read the file once at startup and closed it" reader-once --mount /etc/secret password NOT_OPENED_WITHIN_WINDOW 1
+arm E17 "app rereads a disk-backed ConfigMap" cfg-rereader --configmap app-config app.yaml OPENED_NEW_REVISION 0
+arm E24 "key projected under another path by items" renamed --secret app-secret password OPENED_NEW_REVISION 0
 
 # --- rotation ----------------------------------------------------------------
 
@@ -244,7 +276,11 @@ fi
 
 # --- Layer 1 results -----------------------------------------------------------
 
-for id in E13 E14 E15 E16 E17; do settle "$id"; done
+for id in E13 E14 E15 E16 E17 E24; do settle "$id"; done
+collect check-e24 1
+if ! grep -q '"key": "db/pass"' <<<"$SCAN_REPORT"; then
+	fail E24 "the key was not mapped to its items path db/pass"
+fi
 collect check-e15 1
 if grep -q '"opens"' <<<"$SCAN_REPORT"; then
 	fail E15 "the exec probe's read was counted as an open"
