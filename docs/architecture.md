@@ -78,9 +78,15 @@ runner). Filters run in the kernel, cheapest first:
      shared with all of `/var`). The key then admits every read open the container makes on that
      disk, which in practice means its other disk-backed volumes; its rootfs is overlay, a
      different device. User space drops those events by inode.
-3. The `real_parent` chain reaches the container's init process (its host TGID, from the CRI)
-   within 32 steps. `runc exec` processes (exec probes, `kubectl exec`) descend from the shim,
-   not from init, and are dropped.
+3. The `real_parent` chain reaches the container's init process within 32 steps. `runc exec`
+   processes (exec probes, `kubectl exec`) descend from the shim, not from init, and are
+   dropped. Lineage is compared **in the agent's PID namespace**, not with `task->tgid`: the
+   CRI reports PIDs as the node sees them, and a node that itself runs in a PID namespace
+   (kind, nested containers, WSL) numbers them differently from the kernel's initial
+   namespace. The program finds the namespace's level in `pid->numbers[]` once per open and
+   reads every ancestor's TGID at that level; the event reports the TGID in the same
+   numbering. Comparing `task->tgid` directly was the first design, and it matched nothing on
+   kind or WSL; the observer's integration test found it.
 
 Matching events go to a ring buffer as `(ktime, ino, dev, tgid, comm, f_mode)`. User space
 buffers them and matches them against the revision's inode afterwards. The filter is armed
@@ -184,6 +190,20 @@ Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the 
   CRI, never from "PID 1 of the namespace".
 - An app that reads a value only when it needs it (a new database connection) can be correct and
   still show `NOT_OPENED_WITHIN_WINDOW`. The window is configurable and the verdict says so.
+- Layer 1 is verified on Linux 6.6 and 7.0. 5.10–5.15 load in principle but are unverified until
+  the kernel matrix runs them; arm64 needs about 6.0 for `fexit`.
+- An event proves a read-mode open that the LSM allowed, not that the content was read. The
+  open's `f_op->open` runs after the hook and can still fail; negligible for tmpfs, documented
+  rather than filtered.
+- Tracked for the next Layer 1 changes:
+  - with `shareProcessNamespace`, a double-forked daemon is reparented to `pause`, not to the
+    app's init, and its opens fail the lineage check;
+  - the init TGID, mount-namespace inode and a tmpfs's anonymous device number are all reused
+    after a container restart, so a watch must carry the init's start time and be removed when
+    the container exits;
+  - sandboxed runtimes (Kata, gVisor) never reach the host kernel's open path; they must be
+    detected and reported `UNSUPPORTED`, never `NOT_OPENED_WITHIN_WINDOW`;
+  - window bounds must use `CLOCK_MONOTONIC`, the clock of `bpf_ktime_get_ns`.
 
 ## 8. Adversarial test matrix
 

@@ -10,7 +10,7 @@ Unit tests use mountinfo lines captured from a running cluster.
 
 | Area | Requirement | Why | Verified with |
 |---|---|---|---|
-| Kernel | Linux 5.8+ | BPF ring buffer (5.8), `fexit` (5.5), BTF (5.4) | 6.6.87 (WSL2) |
+| Kernel | Linux 5.8+ to load at all; **verified on 6.6 and 7.0 only** | BPF ring buffer (5.8), `fexit` (5.5 on x86_64, about 6.0 on arm64), BTF (5.4). Older verifiers prune less, so 5.10–5.15 stay unverified until the kernel matrix runs them | 6.6.87 (WSL2), 7.0 (CI runner) |
 | Kernel | `/sys/kernel/btf/vmlinux` | CO-RE relocations resolve against the running kernel | 6.0 MB BTF |
 | Kernel | `CONFIG_BPF_SYSCALL`, `CONFIG_BPF_JIT`, `CONFIG_DEBUG_INFO_BTF` | load and JIT the program | `y` |
 | Kernel | `CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS` | BPF trampoline behind `fexit` | `y` |
@@ -50,6 +50,9 @@ uses it, never ahead of it, so `go.mod` always matches what the binary links.
 | `make test` | `go vet` and unit tests | Go |
 | `make doctor` | probes kernel, toolchain and cluster tools | Linux |
 | `make verify-bpf` | compiles the eBPF program, loads it through the verifier, attaches it, measures it, unloads it | Linux, root |
+| `make generate` | compiles `bpf/kubestale.bpf.c` with bpf2go into `internal/observer` and records the source digest | Linux, clang |
+| `make check-generate` | fails when the C source changed without `make generate` (runs in CI) | sha256sum |
+| `make test-integration` | loads the committed object through the Go observer and checks which opens produce events | Linux, root |
 | `make image` | builds the container image (static binary on distroless, digest-pinned bases) | Docker |
 | `make e2e` | creates a kind cluster, runs every scenario, deletes the cluster (`KEEP=1` keeps it) | Docker, kind |
 

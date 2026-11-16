@@ -40,11 +40,22 @@ const deletedSuffix = " (deleted)"
 // MountNS returns the mount namespace inode of pid, as /proc/<pid>/ns/mnt
 // shows it ("mnt:[4026532219]").
 func MountNS(fsys FS, procRoot string, pid int) (uint64, error) {
-	l, err := fsys.Readlink(filepath.Join(procRoot, strconv.Itoa(pid), "ns", "mnt"))
+	return Namespace(fsys, procRoot, pid, "mnt")
+}
+
+// PIDNS returns the inode of the PID namespace pid lives in.
+func PIDNS(fsys FS, procRoot string, pid int) (uint64, error) {
+	return Namespace(fsys, procRoot, pid, "pid")
+}
+
+// Namespace returns the inode of pid's namespace of the given kind ("mnt",
+// "pid", ...), read from the /proc/<pid>/ns/<kind> link ("kind:[inode]").
+func Namespace(fsys FS, procRoot string, pid int, kind string) (uint64, error) {
+	l, err := fsys.Readlink(filepath.Join(procRoot, strconv.Itoa(pid), "ns", kind))
 	if err != nil {
 		return 0, err
 	}
-	in, ok := strings.CutPrefix(l, "mnt:[")
+	in, ok := strings.CutPrefix(l, kind+":[")
 	in, ok2 := strings.CutSuffix(in, "]")
 	if !ok || !ok2 {
 		return 0, fmt.Errorf("unexpected ns link %q", l)

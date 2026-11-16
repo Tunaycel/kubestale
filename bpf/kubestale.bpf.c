@@ -17,15 +17,27 @@ char __license[] SEC("license") = "Dual MIT/GPL";
 
 #define FMODE_READ    0x1
 #define MAX_ANCESTORS 32
+#define MAX_PIDNS_LEVEL 32 // the kernel's MAX_PID_NS_LEVEL
 
 // Minimal CO-RE definitions; field offsets are relocated against the
 // running kernel's BTF.
 struct ns_common { unsigned int inum; } __attribute__((preserve_access_index));
 struct mnt_namespace { struct ns_common ns; } __attribute__((preserve_access_index));
 struct nsproxy { struct mnt_namespace *mnt_ns; } __attribute__((preserve_access_index));
+struct pid_namespace { struct ns_common ns; } __attribute__((preserve_access_index));
+struct upid {
+	int nr;
+	struct pid_namespace *ns;
+} __attribute__((preserve_access_index));
+struct pid {
+	unsigned int level;
+	struct upid numbers[1];
+} __attribute__((preserve_access_index));
 struct task_struct {
 	int tgid;
 	struct task_struct *real_parent;
+	struct task_struct *group_leader;
+	struct pid *thread_pid;
 	struct nsproxy *nsproxy;
 } __attribute__((preserve_access_index));
 struct super_block { unsigned int s_dev; } __attribute__((preserve_access_index));
@@ -45,9 +57,13 @@ struct watch_key {
 	__u32 mnt_ns;
 };
 
+// init_tgid is a number in one PID namespace, the one the agent and the
+// container runtime share (hostPID). task->tgid is the number in the initial
+// namespace, which differs whenever the node itself runs in a PID namespace
+// (kind, nested containers, WSL); so lineage is compared in pidns_inum.
 struct watch_val {
-	__u32 init_tgid; // host TGID of the container's init, from the CRI
-	__u32 _pad;
+	__u32 init_tgid;  // TGID of the container's init, as the CRI reports it
+	__u32 pidns_inum; // PID namespace init_tgid is numbered in
 };
 
 struct {
@@ -76,22 +92,67 @@ struct open_event {
 	char comm[16];
 };
 
+// The ring buffer carries no value type, so nothing else keeps open_event in
+// the object's BTF; this unused pointer does, and bpf2go generates the Go
+// type from it.
+const struct open_event *unused_open_event __attribute__((unused));
+
 struct {
 	__uint(type, BPF_MAP_TYPE_RINGBUF);
 	__uint(max_entries, 1 << 20);
 } events SEC(".maps");
 
+// upid_at returns &pid->numbers[level], with the array's offset and the
+// element size both relocated against the running kernel's BTF.
+static __always_inline struct upid *upid_at(struct pid *pid, __u32 level)
+{
+	return (struct upid *)((void *)pid + bpf_core_field_offset(struct pid, numbers) +
+			       level * bpf_core_type_size(struct upid));
+}
+
+// ns_level returns the level at which task's thread group is numbered in the
+// PID namespace pidns_inum, or -1 when it is not visible there. A namespace
+// sits at one fixed level, so the answer holds for every task in it.
+static __always_inline int ns_level(struct task_struct *task, __u32 pidns_inum)
+{
+	struct pid *pid = BPF_CORE_READ(task, group_leader, thread_pid);
+	if (!pid)
+		return -1;
+	__u32 level = BPF_CORE_READ(pid, level);
+	for (__u32 i = 0; i < MAX_PIDNS_LEVEL; i++) {
+		if (i > level)
+			return -1;
+		struct upid *u = upid_at(pid, i);
+		if (BPF_CORE_READ(u, ns, ns.inum) == pidns_inum)
+			return i;
+	}
+	return -1;
+}
+
+// tgid_at returns task's TGID at level, as that level's namespace numbers
+// it, or 0 when the task is not visible that deep.
+static __always_inline __u32 tgid_at(struct task_struct *task, __u32 level)
+{
+	struct pid *pid = BPF_CORE_READ(task, group_leader, thread_pid);
+	if (!pid || BPF_CORE_READ(pid, level) < level)
+		return 0;
+	return BPF_CORE_READ(upid_at(pid, level), nr);
+}
+
 // descends_from walks real_parent from task. exec'd processes (probes,
 // kubectl exec) are children of the runtime shim, not of the container's
 // init, so the walk never meets init_tgid for them.
-static __always_inline int descends_from(struct task_struct *task, __u32 init_tgid)
+static __always_inline int descends_from(struct task_struct *task, const struct watch_val *w,
+					 __u32 level)
 {
 	struct task_struct *p = task;
 	for (int i = 0; i < MAX_ANCESTORS; i++) {
-		__u32 tgid = BPF_CORE_READ(p, tgid);
-		if (tgid == init_tgid)
+		__u32 tgid = tgid_at(p, level);
+		if (tgid == 0)
+			return 0; // left the namespace before meeting init
+		if (tgid == w->init_tgid)
 			return 1;
-		if (tgid <= 1)
+		if (BPF_CORE_READ(p, tgid) <= 1)
 			return 0;
 		p = BPF_CORE_READ(p, real_parent);
 		if (!p)
@@ -131,7 +192,8 @@ int BPF_PROG(on_open, struct file *file, int ret)
 	if (!w)
 		return 0;
 
-	if (!descends_from(task, w->init_tgid))
+	int level = ns_level(task, w->pidns_inum);
+	if (level < 0 || !descends_from(task, w, level))
 		return 0;
 
 	struct open_event *ev = bpf_ringbuf_reserve(&events, sizeof(*ev), 0);
@@ -145,7 +207,7 @@ int BPF_PROG(on_open, struct file *file, int ret)
 	ev->ktime_ns = bpf_ktime_get_ns();
 	ev->ino = BPF_CORE_READ(inode, i_ino);
 	ev->dev = key.dev;
-	ev->tgid = bpf_get_current_pid_tgid() >> 32;
+	ev->tgid = tgid_at(task, level); // numbered like init_tgid, not globally
 	ev->mnt_ns = key.mnt_ns;
 	ev->f_mode = f_mode;
 	bpf_get_current_comm(&ev->comm, sizeof(ev->comm));

@@ -1,2 +1,4 @@
 /bin/
 *.o
+# The bpf2go object is generated and committed, so `go build` needs no clang.
+!/internal/observer/kubestale_bpfel.o
