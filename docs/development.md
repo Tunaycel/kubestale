@@ -10,7 +10,7 @@ Unit tests use mountinfo lines captured from a running cluster.
 
 | Area | Requirement | Why | Verified with |
 |---|---|---|---|
-| Kernel | Linux 5.8+ to load at all; **verified on 6.6 and 7.0 only** | BPF ring buffer (5.8), `fexit` (5.5 on x86_64, about 6.0 on arm64), BTF (5.4). Older verifiers prune less, so 5.10–5.15 stay unverified until the kernel matrix runs them | 6.6.87 (WSL2), 7.0 (CI runner) |
+| Kernel | Linux 5.8+ to load at all; **verified on x86_64 5.10, 5.15, 6.1, 6.6, 6.12 and 7.0** | BPF ring buffer (5.8), `fexit` (5.5 on x86_64, about 6.0 on arm64), BTF (5.4); older kernels report `UNSUPPORTED` (5.4 tested) | kernel matrix (5.4–6.12), 6.6.87 (WSL2), 7.0 (CI runner) |
 | Kernel | `/sys/kernel/btf/vmlinux` | CO-RE relocations resolve against the running kernel | 6.0 MB BTF |
 | Kernel | `CONFIG_BPF_SYSCALL`, `CONFIG_BPF_JIT`, `CONFIG_DEBUG_INFO_BTF` | load and JIT the program | `y` |
 | Kernel | `CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS` | BPF trampoline behind `fexit` | `y` |
@@ -88,6 +88,24 @@ Kernel 6.6.87.2 (WSL2), kind v0.33.0, kubelet v1.37.0, containerd 2.3.4.
 
 Both hosts are shared virtual machines, so the cost is an upper bound that varies with load; the
 instruction count differs because each kernel's CO-RE relocations and verifier differ.
+
+**Kernel matrix** (`hack/kernel-matrix.sh`, CI job `kernel <version>`): each kernel boots from a
+cilium/little-vm-helper `kind` image (tag `<kernel>-20261021.083220`, pulled by digest) under QEMU
+with KVM, and the observer and check integration tests run inside it as root.
+
+| Kernel | BTF | cgroup | Result |
+|---|---|---|---|
+| 5.4.302 | present | v2 | program refused: "no BPF ring buffer (Linux 5.8+)"; `check` reports `UNSUPPORTED`, Layer 0 still reports a held deleted revision |
+| 5.10.272 | present | v2 | 14 tests pass |
+| 5.15.223 | present | v2 | 14 tests pass |
+| 6.1.190 | present | v2 | 14 tests pass |
+| 6.6.160 | present | v2 | 14 tests pass |
+| 6.12.114 | present | v2 | 14 tests pass |
+
+The first run found a real defect: on 5.4 the missing ring buffer failed the load with a plain
+`EINVAL`, which was not classified, so `check` reported `INCONCLUSIVE`. `New` now probes for the
+ring buffer and tracing programs first. Every image boots with cgroup v2, so matrix row 11 rests on
+kubestale reading no cgroup data; no run used a cgroup v1 host.
 
 **End-to-end suite** (`make e2e`): 28 of 28 scenarios pass locally. E13–E17 and E24–E28 are Layer 1
 checks, armed before the rotation with a 20 s window. E13–E24 find their container through the

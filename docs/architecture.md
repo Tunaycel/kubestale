@@ -252,8 +252,9 @@ Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [d
   CRI, never from "PID 1 of the namespace".
 - An app that reads a value only when it needs it (a new database connection) can be correct and
   still show `NOT_OPENED_WITHIN_WINDOW`. The window is configurable and the verdict says so.
-- Layer 1 is verified on Linux 6.6 and 7.0. 5.10–5.15 load in principle but are unverified until
-  the kernel matrix runs them; arm64 needs about 6.0 for `fexit`.
+- Layer 1 is verified on x86_64 Linux 5.10, 5.15, 6.1, 6.6, 6.12 (kernel matrix) and 7.0 (CI
+  runner). On 5.4, which has no BPF ring buffer, it reports `UNSUPPORTED` and Layer 0 runs; that
+  too is tested. arm64 needs about 6.0 for `fexit` and is not tested.
 - An event proves a read-mode open that the LSM allowed, not that the content was read. The
   open's `f_op->open` runs after the hook and can still fail; negligible for tmpfs, documented
   rather than filtered.
@@ -287,7 +288,7 @@ with an E-number run today in `test/e2e/run.sh`.
 | 8 | Two checks on one container at once (E13 + E25) | both correct |
 | 9 | `shareProcessNamespace: true`, reader reparented to pause (E26) | `OPENED_NEW_REVISION` for the app's own open |
 | 10 | Container restarts during the window (E27) | `INCONCLUSIVE`, restart named |
-| 11 | cgroup v1 node (kubelet 1.35+ needs `failCgroupV1: false`; kubestale reads no cgroup data) | works |
+| 11 | cgroup v1 node (kubelet 1.35+ needs `failCgroupV1: false`); kubestale reads no cgroup data, not run on a v1 host | works |
 | 12 | Kernel without fexit or the ring buffer (`hack/kernel-matrix.sh 5.4`) | Layer 1 `UNSUPPORTED`, Layer 0 runs |
 | 13 | Scanner lacks `CAP_SYS_PTRACE` (E12) | `INCONCLUSIVE`, never clean |
 | 14 | Same files before any rotation (E01, E04, E06) | `NO_OLD_REVISION_HELD`: no false positive |
