@@ -81,11 +81,14 @@ jobs:
           # bpftool ships in its own package on newer releases and in linux-tools elsewhere.
           sudo apt-get install -y -qq bpftool \
             || sudo apt-get install -y -qq "linux-tools-$(uname -r)" linux-tools-common
-          command -v bpftool || {
-            # linux-tools installs a versioned binary; expose it on PATH.
-            bin=$(ls /usr/lib/linux-tools/*/bpftool | head -1)
-            sudo ln -sf "$bin" /usr/local/bin/bpftool
-          }
+          # Ubuntu's /usr/sbin/bpftool may be a wrapper that finds no binary for
+          # the running kernel (seen on the arm64 runner); test that it runs.
+          if ! bpftool version >/dev/null 2>&1; then
+            ls -d /usr/lib/linux-tools*/*/ 2>/dev/null || true
+            bin=$(ls /usr/lib/linux-tools*/*/bpftool 2>/dev/null | head -1)
+            [ -n "$bin" ] && sudo ln -sf "$bin" /usr/local/bin/bpftool
+          fi
+          bpftool version || { echo "no working bpftool for kernel $(uname -r)"; exit 1; }
 
       - name: Kernel and toolchain
         run: ./hack/doctor.sh kernel toolchain
