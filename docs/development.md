@@ -65,12 +65,27 @@ uses it, never ahead of it, so `go.mod` always matches what the binary links.
 |---|---|---|
 | `vet, test, govulncheck` | `gofmt`, `go vet`, `go test -race`, `govulncheck` | the code builds, is race-free under test and calls no known-vulnerable code |
 | `eBPF verify (runner kernel)` | `hack/doctor.sh kernel toolchain`, `hack/verify-bpf.sh` | the program passes the verifier and attaches on the runner's kernel, a second kernel besides the development one |
-| `e2e (kind)` | `hack/doctor.sh cluster`, `test/e2e/run.sh` | scenarios E01–E12 on a fresh cluster |
+| `e2e (kind)` | `hack/doctor.sh cluster`, `test/e2e/run.sh` | scenarios E01–E28 on a fresh cluster |
+| `kernel <version>` | `hack/kernel-matrix.sh` for 5.4, 5.10, 5.15, 6.1, 6.6, 6.12 | the integration tests pass in a VM on each kernel; 5.4 reports `UNSUPPORTED` |
 
 The workflow follows the same rules as the rest of the repository: `pull_request` only (never
 `pull_request_target`), a read-only token, no secrets and no caches, actions pinned by commit
-SHA, and kind and kubectl pinned by version and SHA-256. It passes `actionlint` and `zizmor`
-with no findings.
+SHA, kind and kubectl pinned by version and SHA-256, and VM images pinned by digest. `actionlint`
+and `zizmor` reported no findings up to the e2e job; the kernel and release jobs were added later
+and have not been run through them.
+
+## Releases
+
+`.github/workflows/release.yml` runs when a tag `vX.Y.Z` is pushed:
+
+| Job | Permissions | Publishes |
+|---|---|---|
+| `image (amd64, arm64)` | `packages: write` | `ghcr.io/tunaycel/kubestale:<tag>`, cross-compiled for both platforms; the job runs the pushed amd64 image and checks its version |
+| `GitHub Release` | `contents: write` | static `kubestale-linux-amd64`, `kubestale-linux-arm64` and `SHA256SUMS`, with the image digest in the notes |
+
+Releases are not signed yet. Keyless signing records the repository's name in Sigstore's public
+log, and GitHub's private alternative needs GitHub Enterprise Cloud; signing comes when the
+repository is public.
 
 ## Measured results
 

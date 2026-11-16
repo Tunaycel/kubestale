@@ -1,0 +1,117 @@
+# kubestale release. Runs on a version tag (v1.2.3) and publishes:
+#   - ghcr.io/tunaycel/kubestale:<tag>, linux/amd64 and linux/arm64, built by
+#     cross-compiling (no emulation) from the pinned base images;
+#   - a GitHub Release with static linux/amd64 and linux/arm64 binaries and
+#     their SHA-256 sums.
+#
+# Security: same rules as CI. Actions pinned by commit SHA, no caches, no
+# secrets beyond the job's own GITHUB_TOKEN, and each job gets only the
+# permission it needs (packages: write to push the image, contents: write to
+# create the Release). Artifacts are not signed yet: keyless signing would
+# publish this private repository's name in Sigstore's public log; it is
+# planned for when the repository is public.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/tunaycel/kubestale
+
+jobs:
+  image:
+    name: image (amd64, arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ github.ref_name }}
+          tags: ${{ env.IMAGE }}:${{ github.ref_name }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          push: true
+          provenance: false
+      - name: The pushed image runs
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          got=$(docker run --rm --platform linux/amd64 "$IMAGE@$DIGEST" version)
+          echo "version: $got"
+          [ "$got" = "$TAG" ]
+
+  release:
+    name: GitHub Release
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build binaries
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main.version=$TAG" \
+              -o "dist/kubestale-linux-$arch" ./cmd/kubestale
+          done
+          (cd dist && sha256sum kubestale-linux-* > SHA256SUMS)
+          cat dist/SHA256SUMS
+          [ "$(dist/kubestale-linux-amd64 version)" = "$TAG" ]
+      - name: Create the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          {
+            echo "Image: \`$IMAGE:$TAG\`"
+            echo
+            echo "Digest: \`$IMAGE@$DIGEST\`"
+            echo
+            echo "Binaries are static Linux builds; verify them with \`sha256sum -c SHA256SUMS\`."
+            echo "Layer 1 is verified on x86_64 kernels 5.10 to 7.0; arm64 is built but not tested."
+          } > notes.md
+          gh release create "$TAG" dist/kubestale-linux-amd64 dist/kubestale-linux-arm64 dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md
