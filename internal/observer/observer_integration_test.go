@@ -35,8 +35,34 @@ type target struct {
 	pidns uint32 // the test's own PID namespace, as the agent's would be
 }
 
+// expectUnsupported is set by hack/kernel-matrix.sh for kernels that cannot
+// run the program (no fexit or no ring buffer). Tests that need the program
+// skip, and TestUnsupportedKernel checks that the failure is classified.
+var expectUnsupported = os.Getenv("KUBESTALE_EXPECT_UNSUPPORTED") == "1"
+
+func TestUnsupportedKernel(t *testing.T) {
+	if !expectUnsupported {
+		t.Skip("this kernel is expected to run the program")
+	}
+	if os.Geteuid() != 0 {
+		t.Fatal("integration tests need root")
+	}
+	o, err := New()
+	if err == nil {
+		o.Close()
+		t.Fatal("New succeeded on a kernel expected to lack fexit or the ring buffer")
+	}
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("New: %v; want an error wrapping ErrUnsupported, so a check reports UNSUPPORTED", err)
+	}
+	t.Logf("New: %v", err)
+}
+
 func newTarget(t *testing.T) target {
 	t.Helper()
+	if expectUnsupported {
+		t.Skip("kernel without support for the program")
+	}
 	if os.Geteuid() != 0 {
 		t.Fatal("integration tests need root to load the eBPF program")
 	}

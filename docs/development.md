@@ -53,6 +53,7 @@ uses it, never ahead of it, so `go.mod` always matches what the binary links.
 | `make generate` | compiles `bpf/kubestale.bpf.c` with bpf2go into `internal/observer` and records the source digest | Linux, clang |
 | `make check-generate` | fails when the C source changed without `make generate` (runs in CI) | sha256sum |
 | `make test-integration` | loads the committed object through the Go observer and checks which opens produce events, then runs whole checks against a real tmpfs rotation | Linux, root |
+| `make kernel-matrix KERNEL=5.10` | boots that kernel in a QEMU VM (little-vm-helper image, pulled by digest) and runs the integration tests in it; 5.4 must report `UNSUPPORTED` | Linux with KVM, docker, qemu, zstd |
 | `make image` | builds the container image (static binary on distroless, digest-pinned bases) | Docker |
 | `make e2e` | creates a kind cluster, runs every scenario, deletes the cluster (`KEEP=1` keeps it) | Docker, kind |
 

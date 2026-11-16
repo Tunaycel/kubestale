@@ -281,14 +281,14 @@ with an E-number run today in `test/e2e/run.sh`.
 | 2 | App never rereads; an exec probe `cat`s the file (E15, E16) | `NOT_OPENED_WITHIN_WINDOW` / `HOLDS_OLD_REVISION` |
 | 3 | App spawns a child that reads the file (E13, E17) | `OPENED_NEW_REVISION` |
 | 4 | Projected volume, only another source rotates (E28: a ConfigMap; a ServiceAccount token rotates the same way, every ~48 min) | `NO_CHANGE` |
-| 5 | Token file's inode number equals the target's | no false match |
+| 5 | Another volume's file has the target's inode number (integration test `TestRealSameInodeOtherDevice`) | no false match |
 | 6 | `subPath` mount, Secret and ConfigMap, before and after rotation (E02, E05, E11) | `NOT_UPDATABLE`, pinned revision named |
 | 7 | Rotation happened before the tool started (E07, E09, E10) | Layer 0 verdict, else `INCONCLUSIVE` |
 | 8 | Two checks on one container at once (E13 + E25) | both correct |
 | 9 | `shareProcessNamespace: true`, reader reparented to pause (E26) | `OPENED_NEW_REVISION` for the app's own open |
 | 10 | Container restarts during the window (E27) | `INCONCLUSIVE`, restart named |
-| 11 | cgroup v1 node | works |
-| 12 | Kernel without fexit | Layer 1 `UNSUPPORTED`, Layer 0 runs |
+| 11 | cgroup v1 node (kubelet 1.35+ needs `failCgroupV1: false`; kubestale reads no cgroup data) | works |
+| 12 | Kernel without fexit or the ring buffer (`hack/kernel-matrix.sh 5.4`) | Layer 1 `UNSUPPORTED`, Layer 0 runs |
 | 13 | Scanner lacks `CAP_SYS_PTRACE` (E12) | `INCONCLUSIVE`, never clean |
 | 14 | Same files before any rotation (E01, E04, E06) | `NO_OLD_REVISION_HELD`: no false positive |
 
