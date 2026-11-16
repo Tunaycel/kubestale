@@ -77,13 +77,13 @@ Kernel 6.6.87.2 (WSL2), kind v0.33.0, kubelet v1.37.0, containerd 2.3.4.
 
 **eBPF program** (`make verify-bpf`, 20 000 opens), the same object source on two kernels:
 
-| Metric | Linux 6.6.87 (WSL2, clang 21) | Linux 7.0.0-azure (CI runner, clang 18) |
+| Metric | Linux 6.6.87 (WSL2, clang 21) | Linux 7.0.0-1017-azure (CI runner, clang 18) |
 |---|---|---|
 | Attach point in BTF | `security_file_open` present | `security_file_open` present |
-| Verifier | accepted, 6059 instructions | accepted, 1038 instructions (an earlier program) |
-| Stack | 64 bytes | 40 bytes (an earlier program) |
+| Verifier | accepted, 6059 instructions | accepted, 4377 instructions |
+| Stack | 64 bytes | 64 bytes |
 | Invocations per open | 1.01 | 1.02 |
-| Cost per `open`, nothing watched | 139 ns mean | 300 ns mean (an earlier program) |
+| Cost per `open`, nothing watched | 139 ns mean | 120 ns mean |
 
 Both hosts are shared virtual machines, so the cost is an upper bound that varies with load; the
 instruction count differs because each kernel's CO-RE relocations and verifier differ.
