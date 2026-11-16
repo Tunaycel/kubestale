@@ -73,8 +73,11 @@ if want kernel; then
 		hook=security_file_open
 		sudo=""
 		[ "$(id -u)" -eq 0 ] || ! sudo -n true 2>/dev/null || sudo="sudo -n"
-		if ! command -v bpftool >/dev/null 2>&1 || [ ! -r /sys/kernel/btf/vmlinux ]; then
-			warn "attach point $hook" "needs bpftool and BTF to check"
+		# Ubuntu's /usr/sbin/bpftool is a wrapper that fails without the
+		# running kernel's linux-tools; a failing dump must not read as a
+		# missing hook.
+		if ! bpftool version >/dev/null 2>&1 || [ ! -r /sys/kernel/btf/vmlinux ]; then
+			warn "attach point $hook" "needs a working bpftool and BTF to check"
 		elif $sudo bpftool btf dump file /sys/kernel/btf/vmlinux format raw 2>/dev/null | grep -E "FUNC '$hook' " >/dev/null; then
 			pass "attach point $hook" "in kernel BTF"
 		else
