@@ -18,7 +18,7 @@ does not show what the application does with the value. See
 | Layer | Needs | Answers |
 |---|---|---|
 | 0: procfs scan | Linux, `/proc` | Which processes hold a deleted revision open |
-| 1: eBPF (v0.2) | BTF, `fexit` | Which process opened the current revision, and when |
+| 1: eBPF (v0.2, `check`) | BTF, `fexit` | Which process opened the current revision, and when |
 | 2: TLS probe (later) | network access | Whether the served certificate is the new one |
 
 ## Usage
@@ -27,6 +27,17 @@ does not show what the application does with the value. See
 # On the node, as root: does any process of the container hold an old revision?
 kubestale scan --pid <host pid of the container> --mount /etc/secret
 ```
+
+```bash
+# On the node, as root, before the rotation: did the app open the new revision
+# within 60 s of the kubelet's swap? Rotate once it prints "armed on".
+kubestale check --pid <host pid of the container's init> --mount /etc/secret --key password \
+  --wait 5m --window 60s
+```
+
+`--pid` must be the container's init process as the CRI reports it (`crictl inspect`, `info.pid`),
+not any process in the container: opens count only from that process and its descendants, so an
+exec probe's read never does.
 
 Exit codes: 0 nothing stale found, 1 stale or non-updatable file, 2 usage error,
 3 inconclusive or unsupported.

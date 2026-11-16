@@ -148,8 +148,35 @@ renames it over `..data`, then creates links for new keys and removes the old di
 - A `..data` rename alone is not a change of the watched key: a projected ServiceAccount token
   rotates `..data` roughly every hour. The watcher compares a hash of the key's content before
   and after.
-- A new key's link may appear after the rename; `stat` is retried for a short while.
-- fsnotify's error channel is drained; a queue overflow is `INCONCLUSIVE`.
+- The watch is a plain inotify watch (`IN_MOVED_TO` of `..data`) on the volume's root through
+  `/proc/<pid>/root`. `IN_Q_OVERFLOW` means a swap may have been missed and is `INCONCLUSIVE`;
+  `IN_DELETE_SELF`, `IN_UNMOUNT` or `IN_IGNORED` mean the pod went away, also `INCONCLUSIVE`.
+- The new revision's inode is read with `stat` through `<mountPath>/<key>` right after the swap,
+  which follows `..data` the way the application's own open does. The key must exist when the
+  check is armed, so the link the kubelet creates for a brand-new key does not race this.
+
+### The check sequence
+
+`kubestale check` (`pkg/check`) makes "armed before the rotation" true by construction:
+
+1. Read mountinfo. A subPath mount is `NOT_UPDATABLE` at once; nothing is armed.
+2. Record the init process's start time (`/proc/<pid>/stat`, field 22).
+3. Arm the eBPF watch, then the inotify watch, and only then read the starting revision and the
+   key's hash. Any swap the inotify watch reports therefore happened after the eBPF watch was
+   armed.
+4. On each swap: if `..data` still names the starting revision, the swap predates step 3's read
+   and is ignored; if the key's hash is unchanged, it was another source of a projected volume
+   and the check keeps waiting (`NO_CHANGE` if nothing else arrives). Otherwise the new inode
+   is recorded and the window starts.
+5. When the window closes, events already in the ring buffer are drained for 200 ms. An event
+   counts if its inode is one of the recorded revisions, its device is the volume's, and its
+   `bpf_ktime_get_ns` time is not after the window's end; both bounds are `CLOCK_MONOTONIC`.
+   The checker's own reads (it hashes each revision) are excluded by PID.
+6. The lost-event counter is compared with its value at step 3, the init's start time with step
+   2's, and Layer 0 runs once more to find processes still holding the old revision.
+
+The CLI prints `armed on <mountPath>` to stderr after step 3; rotating before that line is
+reported as `INCONCLUSIVE` (no rotation observed), never as a negative verdict.
 
 ### Concurrency
 
@@ -199,11 +226,11 @@ Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the 
   - with `shareProcessNamespace`, a double-forked daemon is reparented to `pause`, not to the
     app's init, and its opens fail the lineage check;
   - the init TGID, mount-namespace inode and a tmpfs's anonymous device number are all reused
-    after a container restart, so a watch must carry the init's start time and be removed when
+    after a container restart. `kubestale check` compares the init's start time at both ends of
+    the window and reports a restart; the agent's long-lived watches must also be removed when
     the container exits;
   - sandboxed runtimes (Kata, gVisor) never reach the host kernel's open path; they must be
     detected and reported `UNSUPPORTED`, never `NOT_OPENED_WITHIN_WINDOW`;
-  - window bounds must use `CLOCK_MONOTONIC`, the clock of `bpf_ktime_get_ns`.
 
 ## 8. Adversarial test matrix
 
@@ -212,9 +239,9 @@ with an E-number run today in `test/e2e/run.sh`.
 
 | # | Scenario | Expected |
 |---|---|---|
-| 1 | App reopens on inotify within microseconds of the rename | `OPENED_NEW_REVISION` |
-| 2 | App never rereads; an exec probe `cat`s the file | `NOT_OPENED_WITHIN_WINDOW` / `HOLDS_OLD_REVISION` |
-| 3 | App spawns a child that reads the file | `OPENED_NEW_REVISION` |
+| 1 | App reopens on inotify within microseconds of the rename (E14) | `OPENED_NEW_REVISION` |
+| 2 | App never rereads; an exec probe `cat`s the file (E15, E16) | `NOT_OPENED_WITHIN_WINDOW` / `HOLDS_OLD_REVISION` |
+| 3 | App spawns a child that reads the file (E13, E17) | `OPENED_NEW_REVISION` |
 | 4 | Projected volume, only the ServiceAccount token rotates | no check triggered |
 | 5 | Token file's inode number equals the target's | no false match |
 | 6 | `subPath` mount, Secret and ConfigMap, before and after rotation (E02, E05, E11) | `NOT_UPDATABLE`, pinned revision named |

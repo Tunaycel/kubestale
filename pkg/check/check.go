@@ -1,0 +1,353 @@
+// Package check is Layer 1: it arms the eBPF observer on a container's
+// volume, waits for the kubelet to rotate the watched key, and reports
+// whether a process of the container opened the new revision within a
+// window. Layer 0 runs at the end, so a process still holding the old
+// revision is reported too.
+//
+// The order of the setup is what makes "armed before the rotation" true by
+// construction: the observer is armed first, then the volume watch, and only
+// then is the starting revision read. Any swap the watch reports therefore
+// happened after the observer was armed.
+package check
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/Tunaycel/kubestale/internal/observer"
+	"github.com/Tunaycel/kubestale/internal/procfs"
+	"github.com/Tunaycel/kubestale/internal/verdict"
+	"github.com/Tunaycel/kubestale/internal/volume"
+	"github.com/Tunaycel/kubestale/pkg/kubestale"
+	"github.com/Tunaycel/kubestale/pkg/stale"
+)
+
+// Options configures a check. Zero values take the defaults below.
+type Options struct {
+	// Wait is how long to wait for a rotation that changes the key.
+	Wait time.Duration
+	// Window is how long after that rotation an open counts.
+	Window time.Duration
+
+	// Armed, if set, is called once the observer and the volume watch are
+	// armed: a rotation from then on is observed.
+	Armed func()
+
+	// The rest exists for tests and for the agent, which shares one
+	// observer between checks.
+	ProcRoot string
+	// Observer, if set, is already running and is not closed by Check.
+	Observer   observer.Observer
+	NewWatcher func(dir string) (volume.Watcher, error)
+	KeyInode   func(dir, key string) (uint64, error)
+	Now        func() uint64 // CLOCK_MONOTONIC ns
+	Scan       func(kubestale.Target) kubestale.Report
+}
+
+const (
+	DefaultWait   = 5 * time.Minute
+	DefaultWindow = 60 * time.Second
+	// drain is how long Check keeps reading events after the window closes,
+	// for opens the kernel emitted just before it.
+	drain = 200 * time.Millisecond
+	// maxOpens caps the opens in a report; the first per process is kept.
+	maxOpens = 32
+)
+
+func (o *Options) defaults() {
+	if o.Wait <= 0 {
+		o.Wait = DefaultWait
+	}
+	if o.Window <= 0 {
+		o.Window = DefaultWindow
+	}
+	if o.ProcRoot == "" {
+		o.ProcRoot = "/proc"
+	}
+	if o.NewWatcher == nil {
+		o.NewWatcher = volume.NewWatcher
+	}
+	if o.KeyInode == nil {
+		o.KeyInode = volume.KeyInode
+	}
+	if o.Now == nil {
+		o.Now = volume.MonoNow
+	}
+	if o.Scan == nil {
+		root := o.ProcRoot
+		o.Scan = func(t kubestale.Target) kubestale.Report {
+			return stale.Scan(t, stale.Options{ProcRoot: root})
+		}
+	}
+}
+
+// Check runs one check. target.PID must be the container's init process as
+// the CRI reports it, in this process's PID namespace (run with hostPID);
+// target.Key is the key's file name in the volume.
+func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.Report {
+	opt.defaults()
+	rep := kubestale.Report{Target: target}
+	ev := &rep.Evidence
+	finish := func() kubestale.Report {
+		post := opt.Scan(target)
+		ev.HeldOld = post.Evidence.HeldOld
+		ev.Errors = append(ev.Errors, post.Evidence.Errors...)
+		rep.Verdict, rep.Reason = verdict.Decide(*ev)
+		return rep
+	}
+	fail := func(format string, a ...any) kubestale.Report {
+		ev.Errors = append(ev.Errors, fmt.Sprintf(format, a...))
+		rep.Verdict, rep.Reason = verdict.Decide(*ev)
+		return rep
+	}
+
+	if !filepath.IsLocal(target.Key) {
+		return fail("key %q is not a path inside the volume", target.Key)
+	}
+	pidDir := filepath.Join(opt.ProcRoot, strconv.Itoa(target.PID))
+
+	// The volume.
+	raw, err := os.ReadFile(filepath.Join(pidDir, "mountinfo"))
+	if err != nil {
+		return fail("read mountinfo of pid %d: %v", target.PID, err)
+	}
+	mounts, err := procfs.ParseMountinfo(bytes.NewReader(raw))
+	if err != nil {
+		return fail("parse mountinfo of pid %d: %v", target.PID, err)
+	}
+	m, ok := procfs.MountFor(mounts, target.MountPath)
+	if !ok || m.MountPoint == "/" {
+		return fail("%s is not a mount in pid %d's namespace", target.MountPath, target.PID)
+	}
+	ev.Device, ev.FSType = m.Device(), m.FSType
+	ev.PinnedRevision, ev.PinnedRevisionDeleted, ev.SubPath = m.PinnedRevision()
+	if ev.SubPath {
+		// Never updated in place; there is nothing to wait for.
+		rep.Verdict, rep.Reason = verdict.Decide(*ev)
+		return rep
+	}
+
+	// The process and its namespaces.
+	start0, err := startTime(pidDir)
+	if err != nil {
+		return fail("read start time of pid %d: %v", target.PID, err)
+	}
+	mntNS, err := procfs.MountNS(procfs.OS{}, opt.ProcRoot, target.PID)
+	if err != nil {
+		return fail("mount namespace of pid %d: %v", target.PID, err)
+	}
+	pidNS, err := procfs.PIDNS(procfs.OS{}, opt.ProcRoot, os.Getpid())
+	if err != nil {
+		return fail("own PID namespace: %v", err)
+	}
+
+	// 1. The observer. runErr reports a reader that failed mid-window; it is
+	// nil when the observer is shared.
+	obs := opt.Observer
+	var runErr chan error
+	if obs == nil {
+		o, err := observer.New()
+		if errors.Is(err, observer.ErrUnsupported) {
+			ev.Layer1Unsupported = err.Error()
+			return finish()
+		}
+		if err != nil {
+			return fail("load eBPF observer: %v", err)
+		}
+		runCtx, stop := context.WithCancel(ctx)
+		runErr = make(chan error, 1)
+		go func() { runErr <- o.Run(runCtx) }()
+		defer func() {
+			stop()
+			if runErr != nil {
+				<-runErr
+			}
+			o.Close()
+		}()
+		obs = o
+	}
+	w := observer.Watch{Dev: m.KernelDev(), MountNS: uint32(mntNS), InitTGID: uint32(target.PID), PIDNS: uint32(pidNS)}
+	lost0, err := obs.Lost()
+	if err != nil {
+		return fail("%v", err)
+	}
+	opens, err := obs.Add(w)
+	if err != nil {
+		return fail("arm observer: %v", err)
+	}
+	defer obs.Remove(w)
+	ev.ArmedAtNs = opt.Now()
+
+	// 2. The volume watch, then 3. the starting revision.
+	dir := filepath.Join(pidDir, "root", target.MountPath)
+	vw, err := opt.NewWatcher(dir)
+	if err != nil {
+		return fail("watch volume: %v", err)
+	}
+	defer vw.Close()
+	rev, err := volume.CurrentRevision(dir)
+	if err != nil {
+		return fail("read current revision: %v", err)
+	}
+	digest, err := volume.KeyDigest(dir, target.Key)
+	if err != nil {
+		return fail("read key: %v", err)
+	}
+	ev.Layer1Ran = true
+	if opt.Armed != nil {
+		opt.Armed()
+	}
+
+	// newIno maps the inode of each revision that changed the key to when
+	// that revision was swapped in.
+	newIno := map[uint64]uint64{}
+	var seen []observer.Event
+	waitT := time.NewTimer(opt.Wait)
+	defer waitT.Stop()
+	var windowC <-chan time.Time
+	swaps := vw.Events()
+
+loop:
+	for {
+		select {
+		case <-ctx.Done():
+			ev.Errors = append(ev.Errors, "interrupted before the window closed")
+			break loop
+		case <-waitT.C:
+			break loop // no key-changing rotation in time
+		case <-windowC:
+			break loop
+		case err := <-runErr:
+			runErr = nil
+			ev.Errors = append(ev.Errors, fmt.Sprintf("the observer stopped during the window: %v", err))
+			break loop
+		case e, ok := <-opens:
+			if !ok {
+				ev.Errors = append(ev.Errors, "the observer stopped during the window")
+				break loop
+			}
+			seen = append(seen, e)
+		case s, ok := <-swaps:
+			if !ok {
+				ev.Errors = append(ev.Errors, "the volume watch ended during the window")
+				break loop
+			}
+			switch s.Kind {
+			case volume.Overflow:
+				ev.Errors = append(ev.Errors, "the inotify queue overflowed; rotations may be unobserved")
+				break loop
+			case volume.Gone:
+				ev.Errors = append(ev.Errors, "the volume directory went away; the container or pod exited")
+				break loop
+			}
+			cur, err := volume.CurrentRevision(dir)
+			if err != nil {
+				ev.Errors = append(ev.Errors, fmt.Sprintf("read revision after a swap: %v", err))
+				break loop
+			}
+			if cur == rev {
+				continue // swapped before the starting revision was read
+			}
+			rev = cur
+			ev.RotationObserved = true
+			d, err := volume.KeyDigest(dir, target.Key)
+			if err != nil {
+				ev.Errors = append(ev.Errors, fmt.Sprintf("read key after a swap: %v", err))
+				break loop
+			}
+			if d == digest {
+				continue // another source of a projected volume rotated
+			}
+			digest = d
+			ino, err := opt.KeyInode(dir, target.Key)
+			if err != nil {
+				ev.Errors = append(ev.Errors, fmt.Sprintf("stat key after a swap: %v", err))
+				break loop
+			}
+			newIno[ino] = s.MonoNs
+			if !ev.KeyChanged {
+				ev.KeyChanged = true
+				ev.ArmedBeforeRotation = true // by construction, see the package comment
+				ev.RotatedAtNs = s.MonoNs
+				waitT.Stop()
+				windowC = time.After(opt.Window)
+			}
+		}
+	}
+	if ev.KeyChanged {
+		ev.WindowEndNs = opt.Now()
+	}
+	seen = drainEvents(opens, seen)
+
+	lost1, err := obs.Lost()
+	switch {
+	case err != nil:
+		ev.Errors = append(ev.Errors, err.Error())
+	case lost1 > lost0:
+		ev.DroppedEvents = lost1 - lost0
+	}
+	ev.Opens = matchOpens(seen, w.Dev, uint32(os.Getpid()), newIno, ev.WindowEndNs)
+
+	if start1, err := startTime(pidDir); err != nil || start1 != start0 {
+		ev.ContainerRestarted = true
+	}
+	return finish()
+}
+
+// matchOpens keeps the first open per process of a revision that changed
+// the key. With windowEnd set, opens after it are dropped. self is this
+// process: Check reads the key to hash each revision, and when it runs in
+// the target's lineage (only in tests; the agent is outside the container)
+// that read would otherwise count.
+func matchOpens(seen []observer.Event, dev, self uint32, newIno map[uint64]uint64, windowEnd uint64) []kubestale.Open {
+	var out []kubestale.Open
+	byPID := map[uint32]bool{}
+	for _, e := range seen {
+		swapped, ok := newIno[e.Ino]
+		if !ok || e.Dev != dev || e.TGID == self || byPID[e.TGID] || (windowEnd != 0 && e.KtimeNs > windowEnd) {
+			continue
+		}
+		byPID[e.TGID] = true
+		// The open followed the rename; a negative latency is the delay
+		// between the rename and reading its inotify event.
+		var lat int64
+		if e.KtimeNs > swapped {
+			lat = int64(e.KtimeNs-swapped) / int64(time.Millisecond)
+		}
+		out = append(out, kubestale.Open{PID: e.TGID, Comm: e.Comm, LatencyMs: lat})
+		if len(out) == maxOpens {
+			break
+		}
+	}
+	return out
+}
+
+func drainEvents(ch <-chan observer.Event, seen []observer.Event) []observer.Event {
+	t := time.NewTimer(drain)
+	defer t.Stop()
+	for {
+		select {
+		case e, ok := <-ch:
+			if !ok {
+				return seen
+			}
+			seen = append(seen, e)
+		case <-t.C:
+			return seen
+		}
+	}
+}
+
+func startTime(pidDir string) (uint64, error) {
+	b, err := os.ReadFile(filepath.Join(pidDir, "stat"))
+	if err != nil {
+		return 0, err
+	}
+	return procfs.StartTime(b)
+}

@@ -52,7 +52,7 @@ uses it, never ahead of it, so `go.mod` always matches what the binary links.
 | `make verify-bpf` | compiles the eBPF program, loads it through the verifier, attaches it, measures it, unloads it | Linux, root |
 | `make generate` | compiles `bpf/kubestale.bpf.c` with bpf2go into `internal/observer` and records the source digest | Linux, clang |
 | `make check-generate` | fails when the C source changed without `make generate` (runs in CI) | sha256sum |
-| `make test-integration` | loads the committed object through the Go observer and checks which opens produce events | Linux, root |
+| `make test-integration` | loads the committed object through the Go observer and checks which opens produce events, then runs whole checks against a real tmpfs rotation | Linux, root |
 | `make image` | builds the container image (static binary on distroless, digest-pinned bases) | Docker |
 | `make e2e` | creates a kind cluster, runs every scenario, deletes the cluster (`KEEP=1` keeps it) | Docker, kind |
 
@@ -88,7 +88,8 @@ Kernel 6.6.87.2 (WSL2), kind v0.33.0, kubelet v1.37.0, containerd 2.3.4.
 Both hosts are shared virtual machines, so the cost is an upper bound that varies with load; the
 instruction count differs because each kernel's CO-RE relocations and verifier differ.
 
-**End-to-end suite** (`make e2e`): 12 of 12 scenarios pass, locally and on the CI runner.
+**End-to-end suite** (`make e2e`): 17 of 17 scenarios pass locally; E01–E12 also on the CI runner.
+E13–E17 are Layer 1 checks, armed before the rotation with a 20 s window.
 
 | ID | Scenario | Verdict | Exit |
 |---|---|---|---|
@@ -104,8 +105,13 @@ instruction count differs because each kernel's CO-RE relocations and verifier d
 | E10 | projected holder after rotation | `HOLDS_OLD_REVISION` | 1 |
 | E11 | Secret subPath after rotation | `NOT_UPDATABLE`, pinned revision deleted | 1 |
 | E12 | scanner without `CAP_SYS_PTRACE` | `INCONCLUSIVE` | 3 |
+| E13 | app spawns a child that rereads the Secret | `OPENED_NEW_REVISION` | 0 |
+| E14 | app reloads on inotify within milliseconds | `OPENED_NEW_REVISION` | 0 |
+| E15 | holder never rereads; an exec probe reads the file | `HOLDS_OLD_REVISION`, no open counted | 1 |
+| E16 | app read the file once at startup and closed it | `NOT_OPENED_WITHIN_WINDOW` | 1 |
+| E17 | app rereads a disk-backed ConfigMap | `OPENED_NEW_REVISION` | 0 |
 
-The kubelet applied the rotation 39 to 75 seconds after the API update in these runs; the suite
+The kubelet applied the rotation 33 to 75 seconds after the API update in these runs; the suite
 waits up to `TIMEOUT` (180 s) and fails if it does not.
 
 ## What the real cluster corrected

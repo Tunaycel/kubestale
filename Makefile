@@ -33,10 +33,12 @@ check-generate:
 	sha256sum -c --quiet $(BPF_SUM)
 
 # Loads the generated object into the running kernel and checks the events it
-# reports. Linux; the test binary is built as the user and run as root.
+# reports, then runs whole checks against a real tmpfs rotation. Linux; the test binary is built as the user and run as root.
 test-integration:
 	go test -c -tags integration -o bin/observer.test ./internal/observer/
+	go test -c -tags integration -o bin/check.test ./pkg/check/
 	sudo ./bin/observer.test -test.v -test.count=1
+	sudo ./bin/check.test -test.v -test.count=1
 
 image:
 	docker build -t $(IMAGE) --build-arg VERSION=$(VERSION) .
