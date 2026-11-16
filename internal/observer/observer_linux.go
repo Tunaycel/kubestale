@@ -14,6 +14,7 @@ import (
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
+	"github.com/cilium/ebpf/features"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/ringbuf"
 	"github.com/cilium/ebpf/rlimit"
@@ -56,6 +57,9 @@ func New() (Observer, error) {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return nil, fmt.Errorf("remove memlock limit: %w", err)
 	}
+	if err := probe(); err != nil {
+		return nil, err
+	}
 
 	o := &BPF{entries: make(map[kubestaleWatchKey]*entry)}
 	if err := loadKubestaleObjects(&o.objs, nil); err != nil {
@@ -78,6 +82,28 @@ func New() (Observer, error) {
 	}
 	o.rd = rd
 	return o, nil
+}
+
+// probe asks the kernel for what the program needs before loading it. A
+// missing feature otherwise surfaces as an unclassified EINVAL from map or
+// program creation (on Linux 5.4 the ring buffer's map create fails so),
+// and a check would report INCONCLUSIVE instead of UNSUPPORTED.
+func probe() error {
+	for _, f := range []struct {
+		what string
+		have func() error
+	}{
+		{"BPF ring buffer (Linux 5.8+)", func() error { return features.HaveMapType(ebpf.RingBuf) }},
+		{"tracing programs for fexit (Linux 5.5+)", func() error { return features.HaveProgramType(ebpf.Tracing) }},
+	} {
+		switch err := f.have(); {
+		case errors.Is(err, ebpf.ErrNotSupported):
+			return fmt.Errorf("%w: no %s", ErrUnsupported, f.what)
+		case err != nil:
+			return fmt.Errorf("probe %s: %w", f.what, err)
+		}
+	}
+	return nil
 }
 
 // classify marks the errors that mean "this kernel cannot do it", as opposed

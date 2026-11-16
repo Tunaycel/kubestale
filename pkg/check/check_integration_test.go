@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -21,7 +22,52 @@ import (
 
 // tmpfsVolume mounts a tmpfs, its own device like a Secret volume, and
 // writes the first revision of key.
+// expectUnsupported is set by hack/kernel-matrix.sh for kernels that cannot
+// run the program; see TestRealUnsupportedKernel.
+var expectUnsupported = os.Getenv("KUBESTALE_EXPECT_UNSUPPORTED") == "1"
+
 func tmpfsVolume(t *testing.T) *fixture {
+	t.Helper()
+	if expectUnsupported {
+		t.Skip("kernel without support for the program")
+	}
+	return mountVolume(t)
+}
+
+// Matrix row 12: on a kernel without fexit or the ring buffer, Layer 1
+// reports UNSUPPORTED and Layer 0 still runs: a deleted revision held open
+// is still reported.
+func TestRealUnsupportedKernel(t *testing.T) {
+	if !expectUnsupported {
+		t.Skip("this kernel is expected to run the program")
+	}
+	t.Run("nothing held", func(t *testing.T) {
+		f := mountVolume(t)
+		rep := Check(context.Background(), kubestale.Target{PID: os.Getpid(), MountPath: f.vol, Key: key},
+			Options{Wait: time.Second, Window: time.Second})
+		want(t, rep, kubestale.Unsupported)
+		if rep.Evidence.Layer1Unsupported == "" {
+			t.Fatal("no reason given for Layer 1")
+		}
+	})
+	t.Run("old revision held", func(t *testing.T) {
+		f := mountVolume(t)
+		held, err := os.Open(filepath.Join(f.vol, key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		f.rotate("two")
+		if err := os.RemoveAll(filepath.Join(f.vol, "..rev1")); err != nil {
+			t.Fatal(err)
+		}
+		rep := Check(context.Background(), kubestale.Target{PID: os.Getpid(), MountPath: f.vol, Key: key},
+			Options{Wait: time.Second, Window: time.Second})
+		want(t, rep, kubestale.HoldsOldRevision)
+	})
+}
+
+func mountVolume(t *testing.T) *fixture {
 	t.Helper()
 	if os.Geteuid() != 0 {
 		t.Fatal("integration tests need root to load the eBPF program")
@@ -117,4 +163,41 @@ func TestRealHoldsOldRevision(t *testing.T) {
 		}
 	})
 	want(t, rep, kubestale.HoldsOldRevision)
+}
+
+// Matrix row 5: a file on another volume can have the inode number of the
+// watched revision (tmpfs numbers inodes per superblock, so two fresh
+// volumes hand out the same numbers). Opens are matched by device and
+// inode together, so reading it must not count.
+func TestRealSameInodeOtherDevice(t *testing.T) {
+	f := tmpfsVolume(t)
+	other := t.TempDir()
+	if err := unix.Mount("tmpfs", other, "tmpfs", 0, "size=1m"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { unix.Unmount(other, unix.MNT_DETACH) })
+
+	rep := f.check(os.Getpid(), func() {
+		ino := f.rotate("two")
+		// Create files on the other volume until one has the same number.
+		var twin string
+		for i := 0; i < 64 && twin == ""; i++ {
+			p := filepath.Join(other, "f"+strconv.Itoa(i))
+			if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var st unix.Stat_t
+			if err := unix.Stat(p, &st); err != nil {
+				t.Fatal(err)
+			}
+			if st.Ino == ino {
+				twin = p
+			}
+		}
+		if twin == "" {
+			t.Fatalf("no file on the other tmpfs got inode %d", ino)
+		}
+		cat(t, twin)
+	})
+	want(t, rep, kubestale.NotOpenedWithinWindow)
 }

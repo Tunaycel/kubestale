@@ -135,7 +135,7 @@ jobs:
       - name: Cluster tools
         run: ./hack/doctor.sh cluster
 
-      - name: Scenarios E01-E12
+      - name: Scenarios E01-E28
         run: ./test/e2e/run.sh | tee "$RUNNER_TEMP/e2e.txt"
 
       - name: Job summary
@@ -146,5 +146,55 @@ jobs:
             echo
             echo '```'
             grep -E '^(PASS|FAIL)|passed|node v|kubelet applied' "$RUNNER_TEMP/e2e.txt" 2>/dev/null || echo "no results"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  kernels:
+    # Boots each kernel in a VM (cilium/little-vm-helper images, pulled by
+    # digest) and runs the observer and check integration tests in it: 5.4
+    # must report UNSUPPORTED with Layer 0 still working, the rest must pass.
+    name: kernel ${{ matrix.kernel }}
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ["5.4", "5.10", "5.15", "6.1", "6.6", "6.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install QEMU and enable KVM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils zstd
+          # The runner exposes /dev/kvm to root only.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"'             | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Integration tests in the VM
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: ./hack/kernel-matrix.sh "$KERNEL" | tee "$RUNNER_TEMP/kernel.txt"
+
+      - name: Job summary
+        if: always()
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: |
+          {
+            echo "### Kernel $KERNEL"
+            echo
+            echo '```'
+            grep -E '^(kernel|cgroup|btf): |^--- (PASS|FAIL|SKIP)|New: |all tests passed' "$RUNNER_TEMP/kernel.txt" 2>/dev/null || echo "no results"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

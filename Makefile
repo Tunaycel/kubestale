@@ -2,7 +2,7 @@ BIN     := bin/kubestale
 IMAGE   ?= kubestale:dev
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: build test vet doctor verify-bpf generate check-generate test-integration image e2e
+.PHONY: build test vet doctor verify-bpf generate check-generate test-integration kernel-matrix image e2e
 
 build:
 	go build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/kubestale
@@ -39,6 +39,11 @@ test-integration:
 	go test -c -tags integration -o bin/check.test ./pkg/check/
 	sudo ./bin/observer.test -test.v -test.count=1
 	sudo ./bin/check.test -test.v -test.count=1
+
+# Boots KERNEL (5.4, 5.10, 5.15, 6.1, 6.6, 6.12) in a QEMU VM and runs the
+# integration tests in it. Linux with KVM, docker, qemu, zstd.
+kernel-matrix:
+	./hack/kernel-matrix.sh $(KERNEL)
 
 image:
 	docker build -t $(IMAGE) --build-arg VERSION=$(VERSION) .
