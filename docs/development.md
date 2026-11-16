@@ -50,6 +50,9 @@ uses it, never ahead of it, so `go.mod` always matches what the binary links.
 | `make test` | `go vet` and unit tests | Go |
 | `make doctor` | probes kernel, toolchain and cluster tools | Linux |
 | `make verify-bpf` | compiles the eBPF program, loads it through the verifier, attaches it, measures it, unloads it | Linux, root |
+| `make generate` | compiles `bpf/kubestale.bpf.c` with bpf2go into `internal/observer` and records the source digest | Linux, clang |
+| `make check-generate` | fails when the C source changed without `make generate` (runs in CI) | sha256sum |
+| `make test-integration` | loads the committed object through the Go observer and checks which opens produce events | Linux, root |
 | `make image` | builds the container image (static binary on distroless, digest-pinned bases) | Docker |
 | `make e2e` | creates a kind cluster, runs every scenario, deletes the cluster (`KEEP=1` keeps it) | Docker, kind |
 
