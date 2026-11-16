@@ -1,0 +1,20 @@
+{
+  "holder": {
+    "sandbox": {
+      "id": "1a1ba08396963c643ab9df4e22cacccd42b5001860eaa54df89ea14a764ed991",
+      "runtimeHandler": "",
+      "pidMode": "CONTAINER",
+      "info": "{\"pid\": 2619}"
+    },
+    "containerInfo": "{\"pid\": 3460, \"runtimeType\": \"io.containerd.runc.v2\", \"sandboxID\": \"1a1ba08396963c643ab9df4e22cacccd42b5001860eaa54df89ea14a764ed991\"}"
+  },
+  "shared-pidns": {
+    "sandbox": {
+      "id": "606998cc1c71271ed68ce1abe04c2ab4c835515795ee0224fe657b5d3c608b19",
+      "runtimeHandler": "",
+      "pidMode": "POD",
+      "info": "{\"pid\": 3394}"
+    },
+    "containerInfo": "{\"pid\": 3845, \"runtimeType\": \"io.containerd.runc.v2\", \"sandboxID\": \"606998cc1c71271ed68ce1abe04c2ab4c835515795ee0224fe657b5d3c608b19\"}"
+  }
+}

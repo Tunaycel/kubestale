@@ -281,3 +281,77 @@ metadata:
 subjects:
   - { kind: ServiceAccount, name: kubestale-pods-only, namespace: kubestale-e2e }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: kubestale-pods-only }
+---
+# shareProcessNamespace: the pod's pause process is PID 1 of the shared
+# namespace. The app starts a reader that double-forks, so the reader is
+# reparented to pause, not to the app's init.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: shared-pidns
+  namespace: kubestale-e2e
+spec:
+  shareProcessNamespace: true
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command:
+        - sh
+        - -c
+        - |
+          (sh -c 'while true; do cat /etc/secret/password >/dev/null; sleep 2; done' &)
+          exec sleep 2147483647
+      volumeMounts:
+        - { name: secret, mountPath: /etc/secret, readOnly: true }
+  volumes:
+    - name: secret
+      secret: { secretName: app-secret }
+---
+# Restarted by the suite during a check's window.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: restarter
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "while true; do cat /etc/secret/password >/dev/null; sleep 2; done"]
+      volumeMounts:
+        - { name: secret, mountPath: /etc/secret, readOnly: true }
+  volumes:
+    - name: secret
+      secret: { secretName: app-secret }
+---
+# A projected volume whose other source rotates: the watched key of
+# side-secret never changes, the ..data swap does.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: side-secret
+  namespace: kubestale-e2e
+stringData:
+  token: never-rotated
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: projected-mixed
+  namespace: kubestale-e2e
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: app
+      image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+      command: ["sh", "-c", "while true; do cat /etc/mixed/token >/dev/null; sleep 2; done"]
+      volumeMounts:
+        - { name: mixed, mountPath: /etc/mixed, readOnly: true }
+  volumes:
+    - name: mixed
+      projected:
+        sources:
+          - secret: { name: side-secret }
+          - configMap: { name: app-config }

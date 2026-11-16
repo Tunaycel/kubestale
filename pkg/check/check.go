@@ -172,16 +172,20 @@ func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.
 		}()
 		obs = o
 	}
-	w := observer.Watch{Dev: m.KernelDev(), MountNS: uint32(mntNS), InitTGID: uint32(target.PID), PIDNS: uint32(pidNS)}
+	w := observer.Watch{
+		Dev: m.KernelDev(), MountNS: uint32(mntNS), InitTGID: uint32(target.PID), PIDNS: uint32(pidNS),
+		SandboxTGID: uint32(target.SandboxPID),
+	}
 	lost0, err := obs.Lost()
 	if err != nil {
 		return fail("%v", err)
 	}
-	opens, err := obs.Add(w)
+	sub, err := obs.Add(w)
 	if err != nil {
 		return fail("arm observer: %v", err)
 	}
-	defer obs.Remove(w)
+	defer sub.Close()
+	opens := sub.C
 	ev.ArmedAtNs = opt.Now()
 
 	// 2. The volume watch, then 3. the starting revision.
@@ -285,13 +289,15 @@ loop:
 	}
 	seen = drainEvents(opens, seen)
 
+	// The kernel's losses may have been any watch's; this subscription's
+	// drops are its own.
 	lost1, err := obs.Lost()
-	switch {
-	case err != nil:
+	if err != nil {
 		ev.Errors = append(ev.Errors, err.Error())
-	case lost1 > lost0:
+	} else if lost1 > lost0 {
 		ev.DroppedEvents = lost1 - lost0
 	}
+	ev.DroppedEvents += sub.Dropped()
 	ev.Opens = matchOpens(seen, w.Dev, uint32(os.Getpid()), newIno, ev.WindowEndNs)
 
 	if start1, err := startTime(pidDir); err != nil || start1 != start0 {

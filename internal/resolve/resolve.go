@@ -22,6 +22,32 @@ type Container struct {
 	InitPID              int // in the node's PID namespace
 	RestartCount         int // CRI metadata.attempt
 	Mounts               []Mount
+	// SandboxPID is the pod's pause process when the pod shares one PID
+	// namespace (shareProcessNamespace), else 0.
+	SandboxPID int
+	// RuntimeType (containerd's info.runtimeType, e.g.
+	// io.containerd.runc.v2) and RuntimeHandler (the RuntimeClass handler)
+	// name the OCI runtime.
+	RuntimeType, RuntimeHandler string
+}
+
+// sandboxedMarkers are substrings of runtime types and handlers of runtimes
+// that run the container in their own kernel (gVisor's Sentry, a Kata VM).
+// Its opens never reach the host's security_file_open, and the init PID the
+// CRI reports is a host-side process, not the application.
+var sandboxedMarkers = []string{"runsc", "gvisor", "kata"}
+
+// Sandboxed names the sandboxed runtime the container runs under, or "".
+func (c Container) Sandboxed() string {
+	for _, v := range []string{c.RuntimeType, c.RuntimeHandler} {
+		lv := strings.ToLower(v)
+		for _, m := range sandboxedMarkers {
+			if strings.Contains(lv, m) {
+				return v
+			}
+		}
+	}
+	return ""
 }
 
 // Mount is one of the container's mounts as the CRI reports it.

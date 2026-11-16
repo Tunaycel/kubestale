@@ -88,7 +88,39 @@ func (c *CRI) Container(ctx context.Context, namespace, pod, name string) (Conta
 	if err != nil {
 		return Container{}, fmt.Errorf("CRI ContainerStatus %s: %w", id, err)
 	}
-	return fromStatus(st, namespace, pod)
+	ctr, err := fromStatus(st, namespace, pod)
+	if err != nil {
+		return Container{}, err
+	}
+	sandboxID := list.Containers[0].GetPodSandboxId()
+	sb, err := c.rt.PodSandboxStatus(ctx, &runtimeapi.PodSandboxStatusRequest{PodSandboxId: sandboxID, Verbose: true})
+	if err != nil {
+		return Container{}, fmt.Errorf("CRI PodSandboxStatus %s: %w", sandboxID, err)
+	}
+	if err := withSandbox(&ctr, sb); err != nil {
+		return Container{}, err
+	}
+	return ctr, nil
+}
+
+// withSandbox adds what the pod's sandbox says: the runtime handler, and
+// the pause process when the pod shares its PID namespace. The pause PID is
+// in the sandbox's verbose info like a container's.
+func withSandbox(c *Container, sb *runtimeapi.PodSandboxStatusResponse) error {
+	s := sb.GetStatus()
+	c.RuntimeHandler = s.GetRuntimeHandler()
+	if s.GetLinux().GetNamespaces().GetOptions().GetPid() != runtimeapi.NamespaceMode_POD {
+		return nil
+	}
+	v, err := verboseInfo(sb.GetInfo())
+	if err != nil {
+		return fmt.Errorf("sandbox %s: %w", s.GetId(), err)
+	}
+	if v.PID <= 0 {
+		return fmt.Errorf("sandbox %s shares its PID namespace but reports no pause PID", s.GetId())
+	}
+	c.SandboxPID = v.PID
+	return nil
 }
 
 // pick selects the one running container, or says why there is none.
@@ -126,6 +158,7 @@ func fromStatus(st *runtimeapi.ContainerStatusResponse, namespace, pod string) (
 	if err != nil {
 		return Container{}, fmt.Errorf("container %s: %w", s.GetId(), err)
 	}
+	v, _ := verboseInfo(st.GetInfo()) // initPID has parsed it already
 	c := Container{
 		Namespace:    namespace,
 		Pod:          pod,
@@ -134,6 +167,7 @@ func fromStatus(st *runtimeapi.ContainerStatusResponse, namespace, pod string) (
 		ContainerID:  s.GetId(),
 		InitPID:      pid,
 		RestartCount: int(s.GetMetadata().GetAttempt()),
+		RuntimeType:  v.RuntimeType,
 	}
 	for _, m := range s.GetMounts() {
 		c.Mounts = append(c.Mounts, Mount{ContainerPath: m.GetContainerPath(), HostPath: m.GetHostPath()})
@@ -141,16 +175,28 @@ func fromStatus(st *runtimeapi.ContainerStatusResponse, namespace, pod string) (
 	return c, nil
 }
 
-func initPID(info map[string]string) (int, error) {
+// verbose is the part of a verbose status's info JSON kubestale reads.
+type verbose struct {
+	PID         int    `json:"pid"`
+	RuntimeType string `json:"runtimeType"`
+}
+
+func verboseInfo(info map[string]string) (verbose, error) {
+	var v verbose
 	raw, ok := info["info"]
 	if !ok {
-		return 0, errors.New("verbose status has no info; the runtime does not report the init PID")
-	}
-	var v struct {
-		PID int `json:"pid"`
+		return v, errors.New("verbose status has no info; the runtime does not report the init PID")
 	}
 	if err := json.Unmarshal([]byte(raw), &v); err != nil {
-		return 0, fmt.Errorf("parse verbose info: %w", err)
+		return v, fmt.Errorf("parse verbose info: %w", err)
+	}
+	return v, nil
+}
+
+func initPID(info map[string]string) (int, error) {
+	v, err := verboseInfo(info)
+	if err != nil {
+		return 0, err
 	}
 	if v.PID <= 0 {
 		return 0, errors.New("verbose info has no init PID; the container is not running")

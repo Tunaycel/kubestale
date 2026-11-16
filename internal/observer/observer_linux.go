@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"sync"
-	"sync/atomic"
 	"syscall"
 
 	"github.com/cilium/ebpf"
@@ -22,8 +21,9 @@ import (
 	"github.com/Tunaycel/kubestale/internal/procfs"
 )
 
-// subscriberBuffer is how many events one watch may have queued before the
-// reader counts further events as lost instead of blocking every watch.
+// subscriberBuffer is how many events one subscription may have queued
+// before the reader counts further events as dropped for it instead of
+// blocking every watch.
 const subscriberBuffer = 1024
 
 // BPF is the Linux Observer: the loaded program, its attachment and the ring
@@ -33,10 +33,14 @@ type BPF struct {
 	link link.Link
 	rd   *ringbuf.Reader
 
-	mu   sync.Mutex
-	subs map[kubestaleWatchKey]chan Event
+	mu      sync.Mutex
+	entries map[kubestaleWatchKey]*entry
+}
 
-	userLost atomic.Uint64
+// entry is one armed kernel watch and the subscriptions sharing it.
+type entry struct {
+	val  kubestaleWatchVal
+	subs map[*Subscription]struct{}
 }
 
 var _ Observer = (*BPF)(nil)
@@ -53,7 +57,7 @@ func New() (Observer, error) {
 		return nil, fmt.Errorf("remove memlock limit: %w", err)
 	}
 
-	o := &BPF{subs: make(map[kubestaleWatchKey]chan Event)}
+	o := &BPF{entries: make(map[kubestaleWatchKey]*entry)}
 	if err := loadKubestaleObjects(&o.objs, nil); err != nil {
 		return nil, classify("load", err)
 	}
@@ -115,6 +119,22 @@ func validate(w Watch) error {
 		return fmt.Errorf("%w: init process %d is in mount namespace %d, not the watched %d",
 			ErrWatchInvalid, w.InitTGID, ns, w.MountNS)
 	}
+	if w.SandboxTGID != 0 {
+		// The sandbox counts only as the reaper of a PID namespace the
+		// container shares; anything else would admit unrelated processes.
+		initNS, err := procfs.PIDNS(procfs.OS{}, procRoot, int(w.InitTGID))
+		if err != nil {
+			return fmt.Errorf("%w: init process %d: %v", ErrWatchInvalid, w.InitTGID, err)
+		}
+		sbNS, err := procfs.PIDNS(procfs.OS{}, procRoot, int(w.SandboxTGID))
+		if err != nil {
+			return fmt.Errorf("%w: sandbox process %d: %v", ErrWatchInvalid, w.SandboxTGID, err)
+		}
+		if initNS != sbNS {
+			return fmt.Errorf("%w: sandbox process %d does not share init %d's PID namespace",
+				ErrWatchInvalid, w.SandboxTGID, w.InitTGID)
+		}
+	}
 	return nil
 }
 
@@ -122,53 +142,63 @@ func key(w Watch) kubestaleWatchKey {
 	return kubestaleWatchKey{Dev: w.Dev, MntNs: w.MountNS}
 }
 
-// Add validates w against the live process, arms it in the kernel map and
-// returns its event channel.
-func (o *BPF) Add(w Watch) (<-chan Event, error) {
+// Add validates w against the live process and subscribes to it, arming the
+// kernel watch if it is the first subscription.
+func (o *BPF) Add(w Watch) (*Subscription, error) {
 	if err := validate(w); err != nil {
 		return nil, err
 	}
 	k := key(w)
+	v := kubestaleWatchVal{InitTgid: w.InitTGID, PidnsInum: w.PIDNS, SandboxTgid: w.SandboxTGID}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if _, ok := o.subs[k]; ok {
-		return nil, ErrWatchExists
+	e, ok := o.entries[k]
+	switch {
+	case ok && e.val != v:
+		return nil, fmt.Errorf("%w: device %d in mount namespace %d is watched for init %d, sandbox %d",
+			ErrWatchConflict, w.Dev, w.MountNS, e.val.InitTgid, e.val.SandboxTgid)
+	case !ok:
+		if err := o.objs.Watches.Update(&k, &v, ebpf.UpdateNoExist); err != nil {
+			return nil, fmt.Errorf("arm watch: %w", err)
+		}
+		e = &entry{val: v, subs: map[*Subscription]struct{}{}}
+		o.entries[k] = e
 	}
-	v := kubestaleWatchVal{InitTgid: w.InitTGID, PidnsInum: w.PIDNS}
-	if err := o.objs.Watches.Update(&k, &v, ebpf.UpdateNoExist); err != nil {
-		return nil, fmt.Errorf("arm watch: %w", err)
-	}
-	ch := make(chan Event, subscriberBuffer)
-	o.subs[k] = ch
-	return ch, nil
+	s := NewSubscription(subscriberBuffer, func(s *Subscription) { o.remove(k, s) })
+	e.subs[s] = struct{}{}
+	return s, nil
 }
 
-// Remove disarms w and closes its channel.
-func (o *BPF) Remove(w Watch) error {
-	k := key(w)
+// remove ends s and disarms the kernel watch with its last subscription.
+func (o *BPF) remove(k kubestaleWatchKey, s *Subscription) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	ch, ok := o.subs[k]
+	e, ok := o.entries[k]
 	if !ok {
-		return nil
+		return // the observer was closed
 	}
-	delete(o.subs, k)
-	close(ch)
-	if err := o.objs.Watches.Delete(&k); err != nil && !errors.Is(err, ebpf.ErrKeyNotExist) {
-		return fmt.Errorf("disarm watch: %w", err)
+	if _, ok := e.subs[s]; !ok {
+		return
 	}
-	return nil
+	delete(e.subs, s)
+	s.CloseChan()
+	if len(e.subs) > 0 {
+		return
+	}
+	delete(o.entries, k)
+	// A failure leaves an entry that filters nothing for anyone; the
+	// observer's Close frees the map.
+	_ = o.objs.Watches.Delete(&k)
 }
 
-// Lost is the kernel's ring-buffer-full counter plus events dropped for a
-// subscriber that fell behind.
+// Lost is the kernel's ring-buffer-full counter.
 func (o *BPF) Lost() (uint64, error) {
 	var zero uint32
 	var kernel uint64
 	if err := o.objs.Stats.Lookup(&zero, &kernel); err != nil {
 		return 0, fmt.Errorf("read lost counter: %w", err)
 	}
-	return kernel + o.userLost.Load(), nil
+	return kernel, nil
 }
 
 // Run reads the ring buffer until ctx is done or the observer is closed.
@@ -203,14 +233,12 @@ func (o *BPF) dispatch(raw kubestaleOpenEvent) {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	ch, ok := o.subs[kubestaleWatchKey{Dev: raw.Dev, MntNs: raw.MntNs}]
+	e, ok := o.entries[kubestaleWatchKey{Dev: raw.Dev, MntNs: raw.MntNs}]
 	if !ok {
 		return // disarmed after the kernel emitted it
 	}
-	select {
-	case ch <- ev:
-	default:
-		o.userLost.Add(1)
+	for s := range e.subs {
+		s.Deliver(ev)
 	}
 }
 
@@ -225,12 +253,14 @@ func comm(c [16]int8) string {
 	return string(b)
 }
 
-// Close detaches the program, frees the maps and closes every channel.
+// Close detaches the program, frees the maps and closes every subscription.
 func (o *BPF) Close() error {
 	o.mu.Lock()
-	for k, ch := range o.subs {
-		close(ch)
-		delete(o.subs, k)
+	for k, e := range o.entries {
+		for s := range e.subs {
+			s.CloseChan()
+		}
+		delete(o.entries, k)
 	}
 	o.mu.Unlock()
 	return errors.Join(o.rd.Close(), o.link.Close(), o.objs.Close())

@@ -20,6 +20,9 @@ func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	if e.Immutable {
 		return kubestale.NotUpdatable, "the Secret or ConfigMap is immutable, so the kubelet never updates it"
 	}
+	if e.SandboxedRuntime != "" {
+		return kubestale.Unsupported, "the container runs under " + e.SandboxedRuntime + ", which has its own kernel; the host cannot see its files or opens"
+	}
 	if e.ContainerRestarted {
 		return kubestale.Inconclusive, "the container restarted during the run; its new processes read the file at startup"
 	}

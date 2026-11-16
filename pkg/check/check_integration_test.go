@@ -41,11 +41,16 @@ func tmpfsVolume(t *testing.T) *fixture {
 func (f *fixture) check(init int, during func()) kubestale.Report {
 	f.t.Helper()
 	done := make(chan kubestale.Report)
+	armed := make(chan struct{})
 	go func() {
 		done <- Check(context.Background(), kubestale.Target{PID: init, MountPath: f.vol, Key: key},
-			Options{Wait: 10 * time.Second, Window: time.Second})
+			Options{Wait: 10 * time.Second, Window: time.Second, Armed: func() { close(armed) }})
 	}()
-	time.Sleep(500 * time.Millisecond) // load, attach, arm, watch
+	select {
+	case <-armed:
+	case rep := <-done:
+		f.t.Fatalf("Check returned before arming: %s (%s)", rep.Verdict, rep.Reason)
+	}
 	during()
 	return <-done
 }

@@ -49,6 +49,16 @@ type target struct {
 	cri          *resolve.CRI
 	before       resolve.Container
 	immutability resolve.Immutability
+	sandboxed    string // the sandboxed runtime, if any
+}
+
+// unsupported reports a target no layer can observe.
+func (t *target) unsupported() (kubestale.Report, bool) {
+	if t.sandboxed == "" {
+		return kubestale.Report{}, false
+	}
+	rep := kubestale.Report{Target: t.Target, Evidence: kubestale.Evidence{SandboxedRuntime: t.sandboxed}}
+	return rep, true
 }
 
 func (t *target) close() {
@@ -106,7 +116,12 @@ func (t *targetFlags) resolve(ctx context.Context, cmd string, needKey bool) (*t
 	out.before = c
 	out.Target = kubestale.Target{
 		Namespace: c.Namespace, Pod: c.Pod, Container: c.Name,
-		PID: c.InitPID, MountPath: t.mount, Key: t.key,
+		PID: c.InitPID, SandboxPID: c.SandboxPID, MountPath: t.mount, Key: t.key,
+	}
+	if out.sandboxed = c.Sandboxed(); out.sandboxed != "" {
+		// Nothing on the host shows this container's files; the pod
+		// spec and mounts would only be resolved to be ignored.
+		return out, nil
 	}
 
 	if bySource {

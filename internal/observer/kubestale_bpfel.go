@@ -31,9 +31,11 @@ type kubestaleWatchKey struct {
 }
 
 type kubestaleWatchVal struct {
-	_         structs.HostLayout
-	InitTgid  uint32
-	PidnsInum uint32
+	_           structs.HostLayout
+	InitTgid    uint32
+	PidnsInum   uint32
+	SandboxTgid uint32
+	Pad         uint32
 }
 
 // Names of all BPF objects in the ELF.

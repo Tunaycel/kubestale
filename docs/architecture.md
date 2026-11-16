@@ -88,6 +88,12 @@ runner). Filters run in the kernel, cheapest first:
    numbering. Comparing `task->tgid` directly was the first design, and it matched nothing on
    kind or WSL; the observer's integration test found it.
 
+   In a pod with `shareProcessNamespace` the pause process is the namespace's reaper, so a
+   daemon that double-forks is reparented to pause and never meets the app's init. When the CRI
+   reports the sandbox's PID namespace mode as `POD`, the watch also names the pause process,
+   and a chain that reaches it counts. Exec'd processes still descend from the shim. `Add`
+   refuses a sandbox that is not in the init's PID namespace.
+
 Matching events go to a ring buffer as `(ktime, ino, dev, tgid, comm, f_mode)`. User space
 buffers them and matches them against the revision's inode afterwards. The filter is armed
 **before** the rotation, so an application that reopens the file within microseconds of the
@@ -203,9 +209,12 @@ reported as `INCONCLUSIVE` (no rotation observed), never as a negative verdict.
 
 ### Concurrency
 
-One ring buffer reader dispatches events to all running checks. The dropped-event counter is
-read at the start and end of each window, so one check's losses do not mark another
-`INCONCLUSIVE`.
+One ring buffer reader dispatches events to all running checks. Checks on the same volume of the
+same container share one kernel watch: each gets a subscription with its own channel and its own
+count of events it fell behind on, and the watch is disarmed with its last subscription. A window
+is `INCONCLUSIVE` when the kernel's ring-buffer-full counter rose during it (that loss may have
+been anyone's) or when its own subscription dropped events; another check's backlog never marks
+it. Two `kubestale check` processes each load their own program and do not interact.
 
 ## 5. Modes
 
@@ -233,8 +242,7 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
 - cgroup v1 and v2 both work: no cgroup ID is used.
 
 Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the verifier processes
-911 instructions (32-byte stack) and the program adds about 82 ns per `open` system-wide; on Linux
-7.0 (CI runner) 1038 instructions (40-byte stack) and about 300 ns. See [development.md](development.md#measured-results).
+6059 instructions (64-byte stack) and the program adds about 139 ns per `open` system-wide. See [development.md](development.md#measured-results).
 
 ## 7. Known limits
 
@@ -248,15 +256,18 @@ Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the 
 - An event proves a read-mode open that the LSM allowed, not that the content was read. The
   open's `f_op->open` runs after the hook and can still fail; negligible for tmpfs, documented
   rather than filtered.
-- Tracked for the next Layer 1 changes:
-  - with `shareProcessNamespace`, a double-forked daemon is reparented to `pause`, not to the
-    app's init, and its opens fail the lineage check;
-  - the init TGID, mount-namespace inode and a tmpfs's anonymous device number are all reused
-    after a container restart. `kubestale check` compares the init's start time at both ends of
-    the window and reports a restart; the agent's long-lived watches must also be removed when
-    the container exits;
-  - sandboxed runtimes (Kata, gVisor) never reach the host kernel's open path; they must be
-    detected and reported `UNSUPPORTED`, never `NOT_OPENED_WITHIN_WINDOW`;
+- With `shareProcessNamespace`, an exec'd process that double-forks is also reparented to pause
+  and its opens count as the container's.
+- Sandboxed runtimes (gVisor, Kata) run the container in their own kernel: its opens never reach
+  the host's `security_file_open`, and the PID the CRI reports is a host-side process. They are
+  recognised from the CRI's runtime type and handler (`runsc`, `gvisor`, `kata`) and reported
+  `UNSUPPORTED` by both layers. A handler named otherwise is not recognised; the volume is then
+  not found in the reported process's mountinfo and the run ends `INCONCLUSIVE`, still never a
+  negative verdict. Only the names are tested, not a real gVisor or Kata node.
+- The init TGID, mount-namespace inode and a tmpfs's anonymous device number are all reused after
+  a container restart. `kubestale check` compares the init's start time and the CRI's restart
+  count at both ends of the window; the agent's long-lived watches must also be removed when the
+  container exits.
 
 ## 8. Adversarial test matrix
 
@@ -268,13 +279,13 @@ with an E-number run today in `test/e2e/run.sh`.
 | 1 | App reopens on inotify within microseconds of the rename (E14) | `OPENED_NEW_REVISION` |
 | 2 | App never rereads; an exec probe `cat`s the file (E15, E16) | `NOT_OPENED_WITHIN_WINDOW` / `HOLDS_OLD_REVISION` |
 | 3 | App spawns a child that reads the file (E13, E17) | `OPENED_NEW_REVISION` |
-| 4 | Projected volume, only the ServiceAccount token rotates | no check triggered |
+| 4 | Projected volume, only another source rotates (E28: a ConfigMap; a ServiceAccount token rotates the same way, every ~48 min) | `NO_CHANGE` |
 | 5 | Token file's inode number equals the target's | no false match |
 | 6 | `subPath` mount, Secret and ConfigMap, before and after rotation (E02, E05, E11) | `NOT_UPDATABLE`, pinned revision named |
 | 7 | Rotation happened before the tool started (E07, E09, E10) | Layer 0 verdict, else `INCONCLUSIVE` |
-| 8 | Two checks on one container at once | both correct |
-| 9 | `shareProcessNamespace: true` | `OPENED_NEW_REVISION` for the app's own open |
-| 10 | Container restarts during the window | `INCONCLUSIVE`, restart named |
+| 8 | Two checks on one container at once (E13 + E25) | both correct |
+| 9 | `shareProcessNamespace: true`, reader reparented to pause (E26) | `OPENED_NEW_REVISION` for the app's own open |
+| 10 | Container restarts during the window (E27) | `INCONCLUSIVE`, restart named |
 | 11 | cgroup v1 node | works |
 | 12 | Kernel without fexit | Layer 1 `UNSUPPORTED`, Layer 0 runs |
 | 13 | Scanner lacks `CAP_SYS_PTRACE` (E12) | `INCONCLUSIVE`, never clean |

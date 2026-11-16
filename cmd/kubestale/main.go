@@ -88,6 +88,10 @@ func runScan(args []string) int {
 		return 2
 	}
 	t.close()
+	if rep, ok := t.unsupported(); ok {
+		rep.Verdict, rep.Reason = verdict.Decide(rep.Evidence)
+		return report(rep)
+	}
 	rep := stale.Scan(t.Target, stale.Options{})
 	applyImmutability(t, &rep.Evidence)
 	rep.Verdict, rep.Reason = verdict.Decide(rep.Evidence)
@@ -116,6 +120,10 @@ func runCheck(args []string) int {
 	}
 	defer t.close()
 
+	if rep, ok := t.unsupported(); ok {
+		rep.Verdict, rep.Reason = verdict.Decide(rep.Evidence)
+		return report(rep)
+	}
 	if t.immutability == resolve.Immutable {
 		// The kubelet never updates it; there is no rotation to wait for.
 		rep := kubestale.Report{Target: t.Target, Evidence: kubestale.Evidence{Immutable: true}}
