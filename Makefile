@@ -2,7 +2,7 @@ BIN     := bin/kubestale
 IMAGE   ?= kubestale:dev
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: build test vet doctor verify-bpf generate image e2e
+.PHONY: build test vet doctor verify-bpf generate check-generate test-integration image e2e
 
 build:
 	go build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/kubestale
@@ -20,9 +20,23 @@ doctor:
 verify-bpf:
 	./hack/verify-bpf.sh
 
-# Writes the bpf2go output next to internal/observer (v0.2).
+# Compiles bpf/kubestale.bpf.c with bpf2go into internal/observer and records
+# the source digest that CI checks. Linux, clang.
+BPF_SRC := bpf/kubestale.bpf.c
+BPF_SUM := internal/observer/kubestale.bpf.c.sha256
 generate:
-	go run github.com/cilium/ebpf/cmd/bpf2go -cc clang -output-dir internal/observer -go-package observer kubestale bpf/kubestale.bpf.c
+	BPF_CFLAGS="-O2 -g -Wall -Werror -I/usr/include/$$(uname -m)-linux-gnu" go generate ./internal/observer
+	sha256sum $(BPF_SRC) > $(BPF_SUM)
+
+# Fails when the C source changed without `make generate`.
+check-generate:
+	sha256sum -c --quiet $(BPF_SUM)
+
+# Loads the generated object into the running kernel and checks the events it
+# reports. Linux; the test binary is built as the user and run as root.
+test-integration:
+	go test -c -tags integration -o bin/observer.test ./internal/observer/
+	sudo ./bin/observer.test -test.v -test.count=1
 
 image:
 	docker build -t $(IMAGE) --build-arg VERSION=$(VERSION) .
