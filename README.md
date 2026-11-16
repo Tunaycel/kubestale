@@ -1,6 +1,6 @@
 # kubestale
 
-> Working name. Status: pre-alpha, nothing released.
+> Working name. Status: pre-alpha. Releases start with v0.2.0.
 
 **Did the container pick up the rotated Secret?** Kubernetes reports a Secret or ConfigMap update
 as done once the kubelet has written the new files. kubestale looks at the processes in the
@@ -20,6 +20,19 @@ does not show what the application does with the value. See
 | 0: procfs scan | Linux, `/proc` | Which processes hold a deleted revision open |
 | 1: eBPF (v0.2, `check`) | BTF, `fexit` | Which process opened the current revision, and when |
 | 2: TLS probe (later) | network access | Whether the served certificate is the new one |
+
+## Install
+
+Each release publishes a container image and static Linux binaries:
+
+```bash
+docker pull ghcr.io/tunaycel/kubestale:v0.2.0          # linux/amd64, linux/arm64
+curl -fsSLO https://github.com/Tunaycel/kubestale/releases/download/v0.2.0/kubestale-linux-amd64
+curl -fsSLO https://github.com/Tunaycel/kubestale/releases/download/v0.2.0/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Layer 1 is verified on x86_64 kernels 5.10 to 7.0. The arm64 build is published but not tested.
 
 ## Usage
 
