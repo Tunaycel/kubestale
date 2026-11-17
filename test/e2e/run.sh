@@ -9,6 +9,9 @@
 #   KEEP     1 keeps the cluster after the run
 #   TIMEOUT  seconds to wait for the kubelet to apply the rotation (default 180)
 #   WINDOW   seconds a Layer 1 check counts opens after the rotation (default 20)
+#   USE_IMAGE an already published image to test instead of building one,
+#            e.g. ghcr.io/tunaycel/kubestale@sha256:... (docker must be able
+#            to pull it)
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows must not rewrite /etc/... arguments
 
@@ -44,9 +47,25 @@ fi
 trap cleanup EXIT
 log "node $(k get node "$NODE" -o jsonpath='{.status.nodeInfo.kubeletVersion} {.status.nodeInfo.containerRuntimeVersion} kernel {.status.nodeInfo.kernelVersion}')"
 
-log "building $IMAGE"
-docker build -q -t "$IMAGE" --build-arg VERSION="e2e-$(git rev-parse --short HEAD)" . >/dev/null
-kind load docker-image "$IMAGE" --name "$CLUSTER" >/dev/null
+if [ -n "${USE_IMAGE:-}" ]; then
+	log "testing published image $USE_IMAGE"
+	docker pull -q "$USE_IMAGE" >/dev/null
+	docker tag "$USE_IMAGE" "$IMAGE"
+	log "its version: $(docker run --rm "$IMAGE" version)"
+else
+	log "building $IMAGE"
+	docker build -q -t "$IMAGE" --build-arg VERSION="e2e-$(git rev-parse --short HEAD)" . >/dev/null
+fi
+if [ -n "${USE_IMAGE:-}" ]; then
+	# A pulled multi-arch image has only this platform's layers locally, and
+	# kind load exports every platform; export the node's platform alone.
+	archive=$(mktemp)
+	docker save --platform "linux/$(docker exec "$NODE" uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -o "$archive" "$IMAGE"
+	kind load image-archive "$archive" --name "$CLUSTER" >/dev/null
+	rm -f "$archive"
+else
+	kind load docker-image "$IMAGE" --name "$CLUSTER" >/dev/null
+fi
 
 k delete namespace "$NS" --ignore-not-found --wait >/dev/null
 k apply -f test/e2e/manifests/workloads.yaml >/dev/null

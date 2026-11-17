@@ -22,4 +22,6 @@ KEEP=1 make e2e     # keep the cluster for inspection
 The scenarios and their results are listed in
 [docs/development.md](../../docs/development.md#measured-results). Each maps to a row of the
 adversarial matrix in [docs/architecture.md](../../docs/architecture.md#8-adversarial-test-matrix).
-`WINDOW` (default 20) sets the checks' window in seconds.
+`WINDOW` (default 20) sets the checks' window in seconds. `USE_IMAGE=ghcr.io/tunaycel/kubestale@sha256:...`
+runs the suite against a published image instead of a local build; only the node's platform is
+loaded into kind.

@@ -52,10 +52,19 @@ jobs:
 
   bpf:
     # Loads the program into the runner's kernel; a verifier rejection fails the job.
-    name: eBPF verify (runner kernel)
+    # The arm64 runner is the only place the arm64 build is tested.
+    name: eBPF verify (${{ matrix.label }})
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, label: runner kernel }
+          - { runner: ubuntu-24.04-arm, label: arm64 runner }
     timeout-minutes: 15
+    env:
+      BPFTOOL_VERSION: v7.8.1
     permissions:
       contents: read
     steps:
@@ -71,14 +80,20 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang llvm libbpf-dev
-          # bpftool ships in its own package on newer releases and in linux-tools elsewhere.
-          sudo apt-get install -y -qq bpftool \
-            || sudo apt-get install -y -qq "linux-tools-$(uname -r)" linux-tools-common
-          command -v bpftool || {
-            # linux-tools installs a versioned binary; expose it on PATH.
-            bin=$(ls /usr/lib/linux-tools/*/bpftool | head -1)
-            sudo ln -sf "$bin" /usr/local/bin/bpftool
-          }
+          # bpftool from its upstream static release, pinned by version and
+          # checksum. Ubuntu's linux-tools for the runner's kernel ships no
+          # bpftool on the arm64 runner, and its /usr/sbin/bpftool wrapper
+          # then fails.
+          case "$(uname -m)" in
+            x86_64)  arch=amd64 sum=112026bbdf48d0d00ccfc4926e59878d47943f97c197f959f110abe29c898ddc ;;
+            aarch64) arch=arm64 sum=678cc6fdc545f6baf9fc80bbca3ab4cb0efcd3f4d814c6fada00ca0987a4c6b0 ;;
+          esac
+          tgz="$RUNNER_TEMP/bpftool.tar.gz"
+          curl -fsSLo "$tgz" "https://github.com/libbpf/bpftool/releases/download/$BPFTOOL_VERSION/bpftool-$BPFTOOL_VERSION-$arch.tar.gz"
+          echo "$sum  $tgz" | sha256sum -c -
+          sudo tar -xzf "$tgz" -C /usr/local/bin bpftool
+          sudo chmod 755 /usr/local/bin/bpftool
+          bpftool version
 
       - name: Kernel and toolchain
         run: ./hack/doctor.sh kernel toolchain
@@ -97,7 +112,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### eBPF on $(uname -r)"
+            echo "### eBPF on $(uname -r) ($(uname -m))"
             echo
             echo '```'
             cat "$RUNNER_TEMP/bpf.txt" 2>/dev/null || echo "no results"
