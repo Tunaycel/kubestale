@@ -80,7 +80,7 @@ func TestKeyCannotLeaveTheVolume(t *testing.T) {
 		"absolute":        outside,
 		"absolute-proc":   "/proc/self/root" + outside,
 		"relative":        "../../../outside",
-		"relative-nested": "..rev1/../../outside",
+		"relative-nested": "..rev1/../../../../outside",
 	}
 	v := open(t, proc, "/vol")
 	for name, target := range links {
