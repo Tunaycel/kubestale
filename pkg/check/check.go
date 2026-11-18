@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,7 +46,6 @@ type Options struct {
 	// Observer, if set, is already running and is not closed by Check.
 	Observer   observer.Observer
 	NewWatcher func(dir string) (volume.Watcher, error)
-	KeyInode   func(dir, key string) (uint64, error)
 	Now        func() uint64 // CLOCK_MONOTONIC ns
 	Scan       func(kubestale.Target) kubestale.Report
 }
@@ -58,6 +58,8 @@ const (
 	drain = 200 * time.Millisecond
 	// maxOpens caps the opens in a report; the first per process is kept.
 	maxOpens = 32
+	// pidMaxLimit is the kernel's PID_MAX_LIMIT on 64-bit: no PID is larger.
+	pidMaxLimit = 1 << 22
 )
 
 func (o *Options) defaults() {
@@ -72,9 +74,6 @@ func (o *Options) defaults() {
 	}
 	if o.NewWatcher == nil {
 		o.NewWatcher = volume.NewWatcher
-	}
-	if o.KeyInode == nil {
-		o.KeyInode = volume.KeyInode
 	}
 	if o.Now == nil {
 		o.Now = volume.MonoNow
@@ -109,6 +108,9 @@ func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.
 
 	if !filepath.IsLocal(target.Key) {
 		return fail("key %q is not a path inside the volume", target.Key)
+	}
+	if target.PID <= 0 || target.PID > pidMaxLimit || target.SandboxPID < 0 || target.SandboxPID > pidMaxLimit {
+		return fail("pid %d or sandbox pid %d is outside the kernel's PID range", target.PID, target.SandboxPID)
 	}
 	pidDir := filepath.Join(opt.ProcRoot, strconv.Itoa(target.PID))
 
@@ -146,6 +148,10 @@ func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.
 	if err != nil {
 		return fail("own PID namespace: %v", err)
 	}
+	// Namespace inodes are 32-bit in the kernel (ns_common.inum).
+	if mntNS > math.MaxUint32 || pidNS > math.MaxUint32 {
+		return fail("namespace inode %d or %d does not fit 32 bits", mntNS, pidNS)
+	}
 
 	// 1. The observer. runErr reports a reader that failed mid-window; it is
 	// nil when the observer is shared.
@@ -168,10 +174,11 @@ func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.
 			if runErr != nil {
 				<-runErr
 			}
-			o.Close()
+			_ = o.Close() // teardown; the report is already decided
 		}()
 		obs = o
 	}
+	// The PIDs and namespace inodes were bounds-checked above.
 	w := observer.Watch{
 		Dev: m.KernelDev(), MountNS: uint32(mntNS), InitTGID: uint32(target.PID), PIDNS: uint32(pidNS),
 		SandboxTGID: uint32(target.SandboxPID),
@@ -188,21 +195,28 @@ func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.
 	opens := sub.C
 	ev.ArmedAtNs = opt.Now()
 
-	// 2. The volume watch, then 3. the starting revision.
-	dir := filepath.Join(pidDir, "root", target.MountPath)
-	vw, err := opt.NewWatcher(dir)
+	// 2. The volume watch, then 3. the starting revision. The volume is
+	// opened once, so that nothing inside it can redirect the reads below
+	// to a file outside it (see volume.Volume).
+	vol, err := volume.Open(opt.ProcRoot, target.PID, target.MountPath)
+	if err != nil {
+		return fail("open volume: %v", err)
+	}
+	defer vol.Close()
+	vw, err := opt.NewWatcher(vol.Path())
 	if err != nil {
 		return fail("watch volume: %v", err)
 	}
 	defer vw.Close()
-	rev, err := volume.CurrentRevision(dir)
+	rev, err := vol.Revision()
 	if err != nil {
 		return fail("read current revision: %v", err)
 	}
-	digest, err := volume.KeyDigest(dir, target.Key)
+	k0, err := vol.Key(target.Key)
 	if err != nil {
 		return fail("read key: %v", err)
 	}
+	digest := k0.Digest
 	ev.Layer1Ran = true
 	if opt.Armed != nil {
 		opt.Armed()
@@ -250,7 +264,7 @@ loop:
 				ev.Errors = append(ev.Errors, "the volume directory went away; the container or pod exited")
 				break loop
 			}
-			cur, err := volume.CurrentRevision(dir)
+			cur, err := vol.Revision()
 			if err != nil {
 				ev.Errors = append(ev.Errors, fmt.Sprintf("read revision after a swap: %v", err))
 				break loop
@@ -260,21 +274,16 @@ loop:
 			}
 			rev = cur
 			ev.RotationObserved = true
-			d, err := volume.KeyDigest(dir, target.Key)
+			k, err := vol.Key(target.Key)
 			if err != nil {
 				ev.Errors = append(ev.Errors, fmt.Sprintf("read key after a swap: %v", err))
 				break loop
 			}
-			if d == digest {
+			if k.Digest == digest {
 				continue // another source of a projected volume rotated
 			}
-			digest = d
-			ino, err := opt.KeyInode(dir, target.Key)
-			if err != nil {
-				ev.Errors = append(ev.Errors, fmt.Sprintf("stat key after a swap: %v", err))
-				break loop
-			}
-			newIno[ino] = s.MonoNs
+			digest = k.Digest
+			newIno[k.Ino] = s.MonoNs
 			if !ev.KeyChanged {
 				ev.KeyChanged = true
 				ev.ArmedBeforeRotation = true // by construction, see the package comment
@@ -324,7 +333,8 @@ func matchOpens(seen []observer.Event, dev, self uint32, newIno map[uint64]uint6
 		// between the rename and reading its inotify event.
 		var lat int64
 		if e.KtimeNs > swapped {
-			lat = int64(e.KtimeNs-swapped) / int64(time.Millisecond)
+			// Divided first, the value is below 2^45 and fits an int64.
+			lat = int64((e.KtimeNs - swapped) / uint64(time.Millisecond))
 		}
 		out = append(out, kubestale.Open{PID: e.TGID, Comm: e.Comm, LatencyMs: lat})
 		if len(out) == maxOpens {

@@ -7,9 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/Tunaycel/kubestale/internal/observer"
 	"github.com/Tunaycel/kubestale/internal/volume"
@@ -114,7 +117,7 @@ func (f *fixture) rotate(content string) uint64 {
 	if f.rev == 1 {
 		link(f.t, filepath.Join(volume.DataLink, key), filepath.Join(f.vol, key))
 	}
-	ino, err := volume.KeyInode(f.vol, key)
+	ino, err := keyInode(f.vol)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -187,7 +190,7 @@ func TestOpenedNewRevision(t *testing.T) {
 
 func TestOldRevisionOpenDoesNotCount(t *testing.T) {
 	f := newFixture(t, secretMount)
-	old, _ := volume.KeyInode(f.vol, key)
+	old, _ := keyInode(f.vol)
 	rep := f.run(Options{}, func() {
 		f.rotate("two")
 		f.obs.open(old, initPID)
@@ -293,5 +296,49 @@ func TestKeyOutsideVolume(t *testing.T) {
 	for _, k := range []string{"", "../../etc/shadow", "/etc/shadow"} {
 		rep := Check(context.Background(), kubestale.Target{PID: initPID, MountPath: mount, Key: k}, Options{ProcRoot: t.TempDir()})
 		want(t, rep, kubestale.Inconclusive)
+	}
+}
+
+// keyInode stats the key through ..data, as the application's open does.
+func keyInode(vol string) (uint64, error) {
+	var st unix.Stat_t
+	if err := unix.Stat(filepath.Join(vol, key), &st); err != nil {
+		return 0, err
+	}
+	return st.Ino, nil
+}
+
+// A container that can write to the volume replaces the key with a symlink
+// out of it; Check must not read the target and must not claim a verdict.
+func TestKeyOutsideVolumeIsNotRead(t *testing.T) {
+	f := newFixture(t, secretMount)
+	outside := filepath.Join(t.TempDir(), "node-file")
+	write(t, outside, "node secret")
+	keyPath := filepath.Join(f.vol, key)
+	if err := os.Remove(keyPath); err != nil {
+		t.Fatal(err)
+	}
+	link(t, outside, keyPath)
+	rep := Check(context.Background(), kubestale.Target{PID: initPID, MountPath: mount, Key: key},
+		Options{ProcRoot: f.proc, Observer: f.obs, Wait: time.Second, Window: time.Second,
+			Scan: func(kubestale.Target) kubestale.Report { return kubestale.Report{} }})
+	want(t, rep, kubestale.Inconclusive)
+	if !strings.Contains(strings.Join(rep.Evidence.Errors, ";"), "outside the volume") {
+		t.Fatalf("errors %v do not say the key left the volume", rep.Evidence.Errors)
+	}
+}
+
+func TestPIDOutOfRange(t *testing.T) {
+	for _, tg := range []kubestale.Target{
+		{PID: 0, MountPath: mount, Key: key},
+		{PID: -1, MountPath: mount, Key: key},
+		{PID: 1 << 40, MountPath: mount, Key: key},
+		{PID: initPID, SandboxPID: -5, MountPath: mount, Key: key},
+	} {
+		rep := Check(context.Background(), tg, Options{ProcRoot: t.TempDir()})
+		want(t, rep, kubestale.Inconclusive)
+		if !strings.Contains(strings.Join(rep.Evidence.Errors, ";"), "PID range") {
+			t.Fatalf("%+v: errors %v", tg, rep.Evidence.Errors)
+		}
 	}
 }

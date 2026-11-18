@@ -239,6 +239,17 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
 - Naming the volume by Secret or ConfigMap: `get` on pods; `get` on secrets and configmaps for
   the immutable flag. Reading a Secret transfers its data, which kubestale discards; a
   deployment that does not want that grants pods only and accepts `immutable_unknown`.
+- The image runs as UID 0 with every capability dropped except those listed above, unprivileged
+  and with a read-only root filesystem. A non-root user cannot hold them: Kubernetes clears added
+  capabilities when the container switches from UID 0 (KEP-2763), and `allowPrivilegeEscalation:
+  false` blocks file capabilities. KEP-2763's ambient capabilities would lift this; its release
+  status was not checked.
+- Key files are read through a volume handle opened with `openat2`: the volume directory with
+  `RESOLVE_IN_ROOT` relative to `/proc/<pid>/root`, each key with `RESOLVE_BENEATH`,
+  `RESOLVE_NO_XDEV` and `RESOLVE_NO_MAGICLINKS`, first as `O_PATH`. A key must be a regular file of at
+  most 1 MiB (the API server's limit) before it is opened for reading. A container that can write
+  to the volume therefore cannot make kubestale, root on the node, open a node file, a device or
+  a FIFO through a symlink. Linux 5.6+, below Layer 1's own floor.
 - cgroup v1 and v2 both work: no cgroup ID is used.
 
 Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the verifier processes
