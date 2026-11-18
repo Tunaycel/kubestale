@@ -203,7 +203,7 @@ func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.
 		return fail("open volume: %v", err)
 	}
 	defer vol.Close()
-	vw, err := opt.NewWatcher(vol.Path())
+	vw, err := vol.Watch(opt.NewWatcher)
 	if err != nil {
 		return fail("watch volume: %v", err)
 	}

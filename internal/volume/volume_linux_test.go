@@ -74,18 +74,21 @@ func TestKeyCannotLeaveTheVolume(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("node secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// An absolute target, including one through /proc, is refused at its
+	// first "/" by RESOLVE_BENEATH; a relative one when it climbs out.
 	links := map[string]string{
-		"absolute": outside,
-		"relative": "../../../outside",
-		"magic":    "/proc/self/root" + outside,
+		"absolute":        outside,
+		"absolute-proc":   "/proc/self/root" + outside,
+		"relative":        "../../../outside",
+		"relative-nested": "..rev1/../../outside",
 	}
 	v := open(t, proc, "/vol")
 	for name, target := range links {
 		if err := os.Symlink(target, filepath.Join(vol, name)); err != nil {
 			t.Fatal(err)
 		}
-		if k, err := v.Key(name); err == nil {
-			t.Errorf("%s symlink to %s was followed: %+v", name, target, k)
+		if _, err := v.Key(name); !errors.Is(err, unix.EXDEV) {
+			t.Errorf("%s symlink to %s: %v, want EXDEV", name, target, err)
 		}
 	}
 }
@@ -136,11 +139,11 @@ func TestOpenResolvesInTheContainersRoot(t *testing.T) {
 	}
 }
 
-// The watcher follows the opened directory through Path.
+// The watcher follows the directory Open found.
 func TestWatcherOnOpenVolume(t *testing.T) {
 	proc, vol := procRoot(t)
 	v := open(t, proc, "/vol")
-	w, err := NewWatcher(v.Path())
+	w, err := v.Watch(NewWatcher)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,5 +151,40 @@ func TestWatcherOnOpenVolume(t *testing.T) {
 	rotate(t, vol, "..rev2", "password", "two")
 	if e := next(t, w); e.Kind != Swapped {
 		t.Fatalf("kind = %d, want Swapped", e.Kind)
+	}
+}
+
+// Volume holds no descriptor between calls, so removing the directory (the
+// kubelet tearing down a pod's volume) still reaches the watcher at once.
+func TestWatcherSeesVolumeGone(t *testing.T) {
+	proc, vol := procRoot(t)
+	v := open(t, proc, "/vol")
+	w, err := v.Watch(NewWatcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if err := os.RemoveAll(vol); err != nil {
+		t.Fatal(err)
+	}
+	if e := next(t, w); e.Kind != Gone {
+		t.Fatalf("kind = %d, want Gone", e.Kind)
+	}
+}
+
+// A mount path that names another directory than the one Open found is an
+// error, not a silent switch to other files.
+func TestVolumeReplaced(t *testing.T) {
+	proc, vol := procRoot(t)
+	v := open(t, proc, "/vol")
+	if err := os.Rename(vol, vol+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(vol, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rotate(t, vol, "..other", "password", "x")
+	if _, err := v.Revision(); !errors.Is(err, ErrReplaced) {
+		t.Fatalf("Revision after replace: %v, want ErrReplaced", err)
 	}
 }

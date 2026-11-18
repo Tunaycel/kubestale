@@ -280,6 +280,11 @@ func TestVolumeGone(t *testing.T) {
 		}
 	})
 	want(t, rep, kubestale.Inconclusive)
+	// The verdict alone would also come from an expired wait; the reason
+	// must be the volume going away.
+	if !strings.Contains(strings.Join(rep.Evidence.Errors, ";"), "went away") {
+		t.Fatalf("errors %v do not name the volume going away", rep.Evidence.Errors)
+	}
 }
 
 func TestSubPathNeedsNoObserver(t *testing.T) {
@@ -332,7 +337,7 @@ func TestPIDOutOfRange(t *testing.T) {
 	for _, tg := range []kubestale.Target{
 		{PID: 0, MountPath: mount, Key: key},
 		{PID: -1, MountPath: mount, Key: key},
-		{PID: 1 << 40, MountPath: mount, Key: key},
+		{PID: pidMaxLimit + 1, MountPath: mount, Key: key},
 		{PID: initPID, SandboxPID: -5, MountPath: mount, Key: key},
 	} {
 		rep := Check(context.Background(), tg, Options{ProcRoot: t.TempDir()})

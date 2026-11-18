@@ -15,7 +15,7 @@ import (
 )
 
 // Volume is a mounted volume's root directory as one container sees it,
-// opened so that nothing in the volume can redirect kubestale elsewhere.
+// resolved so that nothing in the volume can redirect kubestale elsewhere.
 //
 // kubestale runs as root on the node and reaches the volume through
 // /proc/<pid>/root. Plain path resolution there follows an absolute symlink
@@ -24,45 +24,109 @@ import (
 // directory is therefore resolved with openat2 RESOLVE_IN_ROOT relative to
 // /proc/<pid>/root, and keys with RESOLVE_BENEATH and RESOLVE_NO_XDEV
 // relative to the directory: a key can only name a file inside the volume.
+//
+// The directory is not kept open between calls. An open descriptor pins the
+// directory, which holds back the inotify events that tell a check the
+// container or pod went away (IN_DELETE_SELF, IN_UNMOUNT). Each call
+// resolves it again and checks that it is still the directory Open found.
 type Volume struct {
-	dir *os.File // O_PATH
+	rootPath  string // <procRoot>/<pid>/root
+	mountPath string
+	dev, ino  uint64
 }
 
-// Open opens the volume mounted at mountPath in pid's root. Linux 5.6+
+// ErrReplaced is returned when the mount path no longer names the
+// directory Open found.
+var ErrReplaced = errors.New("the volume directory was replaced")
+
+// Open resolves the volume mounted at mountPath in pid's root. Linux 5.6+
 // (openat2).
 func Open(procRoot string, pid int, mountPath string) (*Volume, error) {
-	rootPath := filepath.Join(procRoot, strconv.Itoa(pid), "root")
-	root, err := unix.Open(rootPath, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	v := &Volume{rootPath: filepath.Join(procRoot, strconv.Itoa(pid), "root"), mountPath: mountPath}
+	fd, st, err := v.openDir()
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", rootPath, err)
+		return nil, err
+	}
+	unix.Close(fd)
+	v.dev, v.ino = st.Dev, st.Ino
+	return v, nil
+}
+
+// openDir resolves the directory and returns an O_PATH descriptor for it.
+func (v *Volume) openDir() (int, unix.Stat_t, error) {
+	var st unix.Stat_t
+	root, err := unix.Open(v.rootPath, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, st, fmt.Errorf("open %s: %w", v.rootPath, err)
 	}
 	defer unix.Close(root)
-	fd, err := unix.Openat2(root, mountPath, &unix.OpenHow{
+	fd, err := openat2(root, v.mountPath, &unix.OpenHow{
 		Flags:   unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC,
 		Resolve: unix.RESOLVE_IN_ROOT | unix.RESOLVE_NO_MAGICLINKS,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("open volume %s in pid %d's root: %w", mountPath, pid, err)
+		return -1, st, fmt.Errorf("open volume %s: %w", v.mountPath, err)
 	}
-	return &Volume{dir: os.NewFile(uintptr(fd), mountPath)}, nil
+	if err := unix.Fstat(fd, &st); err != nil {
+		unix.Close(fd)
+		return -1, st, fmt.Errorf("stat volume %s: %w", v.mountPath, err)
+	}
+	return fd, st, nil
 }
 
-// Path names the open directory for calls that take a path, such as an
-// inotify watch: /proc/self/fd/<fd> resolves to this directory, not to
-// whatever mountPath names by then.
-func (v *Volume) Path() string { return "/proc/self/fd/" + strconv.Itoa(int(v.dir.Fd())) }
+// withDir runs f on a fresh descriptor of the directory Open found.
+func (v *Volume) withDir(f func(dir int) error) error {
+	fd, st, err := v.openDir()
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	if st.Dev != v.dev || st.Ino != v.ino {
+		return fmt.Errorf("%s: %w", v.mountPath, ErrReplaced)
+	}
+	return f(fd)
+}
 
-// Close releases the directory.
-func (v *Volume) Close() error { return v.dir.Close() }
+// openat2 retries EAGAIN, which openat2(2) returns when it cannot rule out
+// a ".." race during RESOLVE_IN_ROOT or RESOLVE_BENEATH resolution.
+func openat2(dir int, path string, how *unix.OpenHow) (int, error) {
+	for i := 0; ; i++ {
+		fd, err := unix.Openat2(dir, path, how)
+		if !errors.Is(err, unix.EAGAIN) || i == 2 {
+			return fd, err
+		}
+	}
+}
+
+// Watch starts newWatcher on the directory itself, through a descriptor
+// that is closed again once the watch exists: the watch follows the
+// directory's inode, not mountPath.
+func (v *Volume) Watch(newWatcher func(dir string) (Watcher, error)) (Watcher, error) {
+	var w Watcher
+	err := v.withDir(func(dir int) error {
+		var err error
+		w, err = newWatcher("/proc/self/fd/" + strconv.Itoa(dir))
+		return err
+	})
+	return w, err
+}
+
+// Close releases nothing; Volume holds no descriptor between calls.
+func (v *Volume) Close() error { return nil }
 
 // Revision returns the directory ..data points at.
 func (v *Volume) Revision() (string, error) {
-	buf := make([]byte, unix.PathMax)
-	n, err := unix.Readlinkat(int(v.dir.Fd()), DataLink, buf)
-	if err != nil {
-		return "", fmt.Errorf("readlink %s: %w", DataLink, err)
-	}
-	return string(buf[:n]), nil
+	var rev string
+	err := v.withDir(func(dir int) error {
+		buf := make([]byte, unix.PathMax)
+		n, err := unix.Readlinkat(dir, DataLink, buf)
+		if err != nil {
+			return fmt.Errorf("readlink %s: %w", DataLink, err)
+		}
+		rev = string(buf[:n])
+		return nil
+	})
+	return rev, err
 }
 
 // Key returns the inode and content digest of key, after following ..data
@@ -73,9 +137,19 @@ func (v *Volume) Revision() (string, error) {
 // sources.
 func (v *Volume) Key(key string) (Key, error) {
 	var k Key
+	err := v.withDir(func(dir int) error {
+		var err error
+		k, err = readKey(dir, key)
+		return err
+	})
+	return k, err
+}
+
+func readKey(dir int, key string) (Key, error) {
+	var k Key
 	// O_PATH does not open the file itself, so a device or FIFO is
 	// recognised before anything acts on it.
-	pfd, err := unix.Openat2(int(v.dir.Fd()), key, &unix.OpenHow{
+	pfd, err := openat2(dir, key, &unix.OpenHow{
 		Flags:   unix.O_PATH | unix.O_CLOEXEC,
 		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_XDEV | unix.RESOLVE_NO_MAGICLINKS,
 	})
@@ -96,7 +170,8 @@ func (v *Volume) Key(key string) (Key, error) {
 	if st.Size > MaxKeySize {
 		return k, fmt.Errorf("key %s: %d bytes, %w", key, st.Size, ErrTooLarge)
 	}
-	// Reopen the very file the O_PATH descriptor names for reading.
+	// Reopen, for reading, the very file the O_PATH descriptor names; a
+	// rename or replace in between does not change which file that is.
 	f, err := os.OpenFile("/proc/self/fd/"+strconv.Itoa(pfd), os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
 	if err != nil {
 		return k, fmt.Errorf("read key %s: %w", key, err)

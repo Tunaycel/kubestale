@@ -249,7 +249,12 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
   `RESOLVE_NO_XDEV` and `RESOLVE_NO_MAGICLINKS`, first as `O_PATH`. A key must be a regular file of at
   most 1 MiB (the API server's limit) before it is opened for reading. A container that can write
   to the volume therefore cannot make kubestale, root on the node, open a node file, a device or
-  a FIFO through a symlink. Linux 5.6+, below Layer 1's own floor.
+  a FIFO through a symlink. Linux 5.6+, below Layer 1's own floor. The directory is resolved again
+  for every read and must keep the device and inode `Open` found; it is never held open, since an
+  open descriptor would hold back the inotify events that report the pod going away. Known limit:
+  a container that renames a parent of the mount path between the mountinfo read and `Open` makes
+  kubestale watch a directory of its own root instead of the volume; the reads stay inside the
+  container and the run can only end `INCONCLUSIVE` or mislead about that container's own files.
 - cgroup v1 and v2 both work: no cgroup ID is used.
 
 Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the verifier processes
