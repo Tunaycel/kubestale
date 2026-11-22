@@ -282,6 +282,11 @@ Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [d
   `UNSUPPORTED` by both layers. A handler named otherwise is not recognised; the volume is then
   not found in the reported process's mountinfo and the run ends `INCONCLUSIVE`, still never a
   negative verdict. Only the names are tested, not a real gVisor or Kata node.
+- Key reads have no timeout. A `--mount` that names a FUSE mount served from inside the container,
+  or an NFS mount whose server stops answering, can block resolving or reading a key, and the
+  check then runs past `--wait`. Secret, ConfigMap and projected volumes are tmpfs the kubelet
+  writes and are not affected; serving FUSE needs `/dev/fuse` and the right to mount in
+  the container. Found by reading the code, not reproduced.
 - The init TGID, mount-namespace inode and a tmpfs's anonymous device number are all reused after
   a container restart. `kubestale check` compares the init's start time and the CRI's restart
   count at both ends of the window; the agent's long-lived watches must also be removed when the
