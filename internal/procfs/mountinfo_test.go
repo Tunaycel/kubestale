@@ -108,3 +108,52 @@ func TestUnescape(t *testing.T) {
 		}
 	}
 }
+
+// The kernel separates fields with one space and escapes space, tab, newline
+// and backslash only. Other white space stays raw, and a container chooses
+// the names in a mount's root by renaming a subPath's source directory, so it
+// must not be able to move the fields: here the emptyDir mounted at /sub
+// would be taken for the volume at /etc/secret.
+func TestParseMountinfoOtherWhiteSpace(t *testing.T) {
+	for _, sp := range []string{"\v", "\f", "\r", "\u0085", " ", " "} {
+		line := "3 1 8:48 /pods/e/x" + sp + "/etc/secret" + sp + " /sub rw - ext4 /dev/sdd rw\n"
+		ms, err := ParseMountinfo(strings.NewReader("2 1 0:69 / /etc/secret ro - tmpfs tmpfs rw\n" + line))
+		if err != nil {
+			t.Fatalf("%q: %v", sp, err)
+		}
+		if got := ms[1].MountPoint; got != "/sub" {
+			t.Errorf("%q: mount point %q, want /sub", sp, got)
+		}
+		if m, _ := MountFor(ms, "/etc/secret"); m.Device() != "0:69" {
+			t.Errorf("%q: /etc/secret is on device %s, want 0:69", sp, m.Device())
+		}
+	}
+}
+
+// A source can be empty: the field is still there.
+func TestParseMountinfoEmptySource(t *testing.T) {
+	ms, err := ParseMountinfo(strings.NewReader("2 1 0:69 / /etc/secret ro - tmpfs  rw\n"))
+	if err != nil || len(ms) != 1 || ms[0].FSType != "tmpfs" || ms[0].Source != "" {
+		t.Fatalf("%+v, %v", ms, err)
+	}
+}
+
+func TestMountsAlong(t *testing.T) {
+	ms, err := ParseMountinfo(strings.NewReader(`1 0 0:180 / / rw - overlay overlay rw
+3 1 0:90 / /etc rw - fuse src rw
+4 1 0:91 / /etcetera rw - nfs4 src rw
+5 3 0:92 / /etc/secret rw - ext4 src rw
+2 5 0:69 / /etc/secret ro - tmpfs tmpfs rw
+6 2 0:93 / /etc/secret/sub rw - cifs src rw
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range MountsAlong(ms, "/etc/secret") {
+		got = append(got, m.FSType)
+	}
+	if s := strings.Join(got, " "); s != "overlay fuse ext4 tmpfs" {
+		t.Fatalf("mounts along /etc/secret: %s", s)
+	}
+}
