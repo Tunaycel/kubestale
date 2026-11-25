@@ -77,13 +77,30 @@ func newFixture(t *testing.T, mountinfo string) *fixture {
 			t.Fatal(err)
 		}
 	}
-	write(t, filepath.Join(pid, "mountinfo"), mountinfo)
+	write(t, filepath.Join(pid, "mountinfo"), withMountID(t, proc, mountinfo))
 	write(t, filepath.Join(pid, "stat"), strconv.Itoa(initPID)+" (app) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 1846331 0 0\n")
 	link(t, "mnt:[4026532219]", filepath.Join(pid, "ns", "mnt"))
 	link(t, "pid:[4026531836]", filepath.Join(self, "ns", "pid"))
 	f := &fixture{t: t, proc: proc, vol: filepath.Join(pid, "root", mount), obs: &fakeObserver{}}
 	f.rotate("one")
 	return f
+}
+
+// withMountID gives the volume's line, the one with ID 2, the ID of the
+// mount dir is on, which is where the fixture's volume really is.
+func withMountID(t *testing.T, dir, mountinfo string) string {
+	t.Helper()
+	var stx unix.Statx_t
+	if err := unix.Statx(unix.AT_FDCWD, dir, 0, unix.STATX_MNT_ID, &stx); err != nil || stx.Mask&unix.STATX_MNT_ID == 0 {
+		t.Fatalf("mount ID of %s: %v", dir, err)
+	}
+	lines := strings.Split(mountinfo, "\n")
+	for i, l := range lines {
+		if rest, ok := strings.CutPrefix(l, "2 "); ok {
+			lines[i] = strconv.FormatUint(stx.Mnt_id, 10) + " " + rest
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func write(t *testing.T, p, s string) {
@@ -333,6 +350,89 @@ func TestKeyOutsideVolumeIsNotRead(t *testing.T) {
 	}
 }
 
+// A lookup or read on a FUSE or network filesystem can block in the kernel
+// past --wait (shown with a FUSE server that never answers, and with a
+// stopped FUSE server and an unreachable NFS server above a tmpfs volume).
+// Check must refuse such a volume,
+// or one any walk to it passes through, before it opens or arms anything.
+// The fixture has no volume directory: an Open would fail with another
+// error, and the observer is never asked for a watch.
+func TestNonLocalFilesystemIsNotRead(t *testing.T) {
+	const root = "1 0 0:180 / / rw - overlay overlay rw\n"
+	for name, mountinfo := range map[string]string{
+		"fuse volume":         root + "2 1 0:69 / /etc/secret ro - fuse src rw\n",
+		"fuse.sshfs volume":   root + "2 1 0:69 / /etc/secret ro - fuse.sshfs src rw\n",
+		"nfs4 volume":         root + "2 1 0:69 / /etc/secret ro - nfs4 src rw\n",
+		"cifs volume":         root + "2 1 0:69 / /etc/secret ro - cifs src rw\n",
+		"9p volume":           root + "2 1 0:69 / /etc/secret ro - 9p src rw\n",
+		"ceph volume":         root + "2 1 0:69 / /etc/secret ro - ceph src rw\n",
+		"fuse root":           "1 0 0:180 / / rw - fuse.rootfs src rw\n2 1 0:69 / /etc/secret ro - tmpfs tmpfs rw\n",
+		"nfs parent":          root + "3 1 0:90 / /etc rw - nfs4 src rw\n2 3 0:69 / /etc/secret ro - tmpfs tmpfs rw\n",
+		"fuse hidden beneath": root + "3 1 0:90 / /etc/secret rw - fuse src rw\n2 3 0:69 / /etc/secret ro - tmpfs tmpfs rw\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, mountinfo)
+			if err := os.RemoveAll(f.vol); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			rep := Check(context.Background(), kubestale.Target{PID: initPID, MountPath: mount, Key: key},
+				Options{ProcRoot: f.proc, Observer: f.obs, Wait: time.Second, Window: time.Second,
+					Scan: func(kubestale.Target) kubestale.Report { return kubestale.Report{} }})
+			want(t, rep, kubestale.Inconclusive)
+			if errs := strings.Join(rep.Evidence.Errors, ";"); !strings.Contains(errs, "local filesystems") {
+				t.Fatalf("errors %v do not name the filesystem", rep.Evidence.Errors)
+			}
+			if f.obs.sub != nil || rep.Evidence.Layer1Ran {
+				t.Fatal("the observer was armed or the key read")
+			}
+			if d := time.Since(start); d > 500*time.Millisecond {
+				t.Fatalf("took %s; the refusal must come before any wait", d)
+			}
+		})
+	}
+}
+
+// Each re-resolution checks the mount table again: a non-local filesystem
+// mounted on the way, or another mount over the volume, while the check
+// waits stops it before the walk.
+func TestMountTableChangesDuringCheck(t *testing.T) {
+	for name, tc := range map[string]struct{ mountinfo, err string }{
+		"fuse parent appears": {secretMount + "3 1 0:90 / /etc rw - fuse src rw\n", "on the way"},
+		"volume remounted":    {"1 0 0:180 / / rw - overlay overlay rw\n2 1 0:69 / /etc/secret ro - tmpfs tmpfs rw\n7 2 0:70 / /etc/secret ro - tmpfs tmpfs rw\n", "changed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, secretMount)
+			mountinfo := filepath.Join(f.proc, strconv.Itoa(initPID), "mountinfo")
+			rep := f.run(Options{}, func() {
+				write(t, mountinfo, withMountID(t, f.proc, tc.mountinfo))
+				f.rotate("two")
+			})
+			want(t, rep, kubestale.Inconclusive)
+			if errs := strings.Join(rep.Evidence.Errors, ";"); !strings.Contains(errs, tc.err) {
+				t.Fatalf("errors %v, want %q", rep.Evidence.Errors, tc.err)
+			}
+		})
+	}
+}
+
+// The mount path is cleaned before it is matched, and must be the volume's
+// own mount point: a path into it, or one that leaves it with "..", names
+// another directory than the one the kubelet updates.
+func TestMountPathMustBeTheMountPoint(t *testing.T) {
+	f := newFixture(t, secretMount)
+	for _, p := range []string{"etc/secret", "/etc/secret/sub", "/etc/secret/../secret/x"} {
+		rep := Check(context.Background(), kubestale.Target{PID: initPID, MountPath: p, Key: key},
+			Options{ProcRoot: f.proc, Observer: f.obs, Wait: 100 * time.Millisecond, Window: 100 * time.Millisecond,
+				Scan: func(kubestale.Target) kubestale.Report { return kubestale.Report{} }})
+		want(t, rep, kubestale.Inconclusive)
+		errs := strings.Join(rep.Evidence.Errors, ";")
+		if !strings.Contains(errs, "not absolute") && !strings.Contains(errs, "is not a mount") {
+			t.Fatalf("%s: errors %v, want the mount path refused", p, rep.Evidence.Errors)
+		}
+	}
+}
+
 func TestPIDOutOfRange(t *testing.T) {
 	for _, tg := range []kubestale.Target{
 		{PID: 0, MountPath: mount, Key: key},
@@ -345,5 +445,43 @@ func TestPIDOutOfRange(t *testing.T) {
 		if !strings.Contains(strings.Join(rep.Evidence.Errors, ";"), "PID range") {
 			t.Fatalf("%+v: errors %v", tg, rep.Evidence.Errors)
 		}
+	}
+}
+
+// Check and Layer 0 must look at the same volume, however its path is
+// written.
+func TestMountPathIsCleaned(t *testing.T) {
+	for _, p := range []string{mount + "/", "/etc//secret", "/etc/x/../secret"} {
+		f := newFixture(t, secretMount)
+		scanned := ""
+		rep := Check(context.Background(), kubestale.Target{PID: initPID, MountPath: p, Key: key},
+			Options{ProcRoot: f.proc, Observer: f.obs, Wait: 100 * time.Millisecond, Window: 100 * time.Millisecond,
+				Scan: func(tg kubestale.Target) kubestale.Report { scanned = tg.MountPath; return kubestale.Report{} }})
+		if !rep.Evidence.Layer1Ran || len(rep.Evidence.Errors) != 0 {
+			t.Fatalf("%s: not run: %v", p, rep.Evidence.Errors)
+		}
+		if scanned != mount || rep.Target.MountPath != mount {
+			t.Errorf("%s: Layer 0 looked at %q, the report names %q; want %s", p, scanned, rep.Target.MountPath, mount)
+		}
+	}
+}
+
+// A process chrooted into a directory that is no mount point has no mount
+// at / in its mountinfo, which lists only what its root reaches: the
+// filesystem the walk starts on is unknown and may be FUSE.
+func TestUnknownRootFilesystemIsNotWalked(t *testing.T) {
+	f := newFixture(t, "2 1 0:69 / /etc/secret ro - tmpfs tmpfs rw\n")
+	if err := os.RemoveAll(f.vol); err != nil {
+		t.Fatal(err)
+	}
+	rep := Check(context.Background(), kubestale.Target{PID: initPID, MountPath: mount, Key: key},
+		Options{ProcRoot: f.proc, Observer: f.obs, Wait: 100 * time.Millisecond, Window: 100 * time.Millisecond,
+			Scan: func(kubestale.Target) kubestale.Report { return kubestale.Report{} }})
+	want(t, rep, kubestale.Inconclusive)
+	if errs := strings.Join(rep.Evidence.Errors, ";"); !strings.Contains(errs, "no mount at /") {
+		t.Fatalf("errors %v do not name the missing root mount", rep.Evidence.Errors)
+	}
+	if f.obs.sub != nil {
+		t.Fatal("the observer was armed")
 	}
 }

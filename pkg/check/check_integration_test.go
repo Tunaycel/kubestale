@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,4 +201,49 @@ func TestRealSameInodeOtherDevice(t *testing.T) {
 		cat(t, twin)
 	})
 	want(t, rep, kubestale.NotOpenedWithinWindow)
+}
+
+// A mount made later on the volume's parent hides the volume: mountinfo
+// still lists it, but the path leads elsewhere. The check would watch the
+// hidden volume's device and miss the app's opens, so it must not claim one.
+func TestRealHiddenVolume(t *testing.T) {
+	f := tmpfsVolume(t)
+	parent := t.TempDir()
+	vol := filepath.Join(parent, "secret")
+	mountOn := func(dir string) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := unix.Mount("tmpfs", dir, "tmpfs", 0, "size=1m"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { unix.Unmount(dir, unix.MNT_DETACH) })
+	}
+	mountOn(vol)    // the volume mountinfo finds for the path
+	mountOn(parent) // hides it
+	if err := os.Mkdir(vol, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.vol, f.rev = vol, 0
+	f.rotate("one") // in the directory the path leads to
+
+	armed := make(chan struct{}, 1)
+	done := make(chan kubestale.Report, 1)
+	go func() {
+		done <- Check(context.Background(), kubestale.Target{PID: os.Getpid(), MountPath: vol, Key: key},
+			Options{Wait: 3 * time.Second, Window: time.Second, Armed: func() { armed <- struct{}{} }})
+	}()
+	var rep kubestale.Report
+	select {
+	case <-armed:
+		f.rotate("two")
+		cat(t, filepath.Join(vol, key))
+		rep = <-done
+	case rep = <-done:
+	}
+	want(t, rep, kubestale.Inconclusive)
+	if errs := strings.Join(rep.Evidence.Errors, ";"); !strings.Contains(errs, "another mount") {
+		t.Fatalf("errors %v do not say the path leads to another mount", rep.Evidence.Errors)
+	}
 }

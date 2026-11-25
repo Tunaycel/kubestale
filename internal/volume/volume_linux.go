@@ -29,9 +29,15 @@ import (
 // directory, which holds back the inotify events that tell a check the
 // container or pod went away (IN_DELETE_SELF, IN_UNMOUNT). Each call
 // resolves it again and checks that it is still the directory Open found.
+//
+// Resolving walks the container's own directories, so before each walk
+// guard (when set) checks that the walk cannot reach a filesystem whose
+// lookups can block; see check.Check.
 type Volume struct {
 	rootPath  string // <procRoot>/<pid>/root
 	mountPath string
+	mountID   int
+	guard     func() error
 	dev, ino  uint64
 }
 
@@ -39,10 +45,17 @@ type Volume struct {
 // directory Open found.
 var ErrReplaced = errors.New("the volume directory was replaced")
 
-// Open resolves the volume mounted at mountPath in pid's root. Linux 5.6+
-// (openat2).
-func Open(procRoot string, pid int, mountPath string) (*Volume, error) {
-	v := &Volume{rootPath: filepath.Join(procRoot, strconv.Itoa(pid), "root"), mountPath: mountPath}
+// ErrOtherMount is returned when the mount path leads to another mount than
+// the one mountinfo lists for it: a mount made later on the path hides it.
+var ErrOtherMount = errors.New("the path leads to another mount than the volume's")
+
+// Open resolves the volume mounted at mountPath in pid's root. mountPath is
+// the mount point as mountinfo prints it, which has no symlinks, so none is
+// followed on the way, and mountID its mount ID there. guard, if not nil,
+// runs before every resolution and stops it with its error. Linux 5.8+
+// (statx's mount ID).
+func Open(procRoot string, pid int, mountPath string, mountID int, guard func() error) (*Volume, error) {
+	v := &Volume{rootPath: filepath.Join(procRoot, strconv.Itoa(pid), "root"), mountPath: mountPath, mountID: mountID, guard: guard}
 	fd, st, err := v.openDir()
 	if err != nil {
 		return nil, err
@@ -52,9 +65,15 @@ func Open(procRoot string, pid int, mountPath string) (*Volume, error) {
 	return v, nil
 }
 
-// openDir resolves the directory and returns an O_PATH descriptor for it.
+// openDir resolves the directory and returns an O_PATH descriptor for it,
+// with the device and inode it has.
 func (v *Volume) openDir() (int, unix.Stat_t, error) {
 	var st unix.Stat_t
+	if v.guard != nil {
+		if err := v.guard(); err != nil {
+			return -1, st, err
+		}
+	}
 	root, err := unix.Open(v.rootPath, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return -1, st, fmt.Errorf("open %s: %w", v.rootPath, err)
@@ -62,15 +81,26 @@ func (v *Volume) openDir() (int, unix.Stat_t, error) {
 	defer unix.Close(root)
 	fd, err := openat2(root, v.mountPath, &unix.OpenHow{
 		Flags:   unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_IN_ROOT | unix.RESOLVE_NO_MAGICLINKS,
+		Resolve: unix.RESOLVE_IN_ROOT | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
 	})
 	if err != nil {
 		return -1, st, fmt.Errorf("open volume %s: %w", v.mountPath, err)
 	}
-	if err := unix.Fstat(fd, &st); err != nil {
+	// AT_STATX_DONT_SYNC: answered from the inode the kernel holds, never
+	// by asking the filesystem, in case this is not the directory Open
+	// found and its filesystem does not answer.
+	var stx unix.Statx_t
+	if err := unix.Statx(fd, "", unix.AT_EMPTY_PATH|unix.AT_STATX_DONT_SYNC, unix.STATX_TYPE|unix.STATX_INO|unix.STATX_MNT_ID, &stx); err != nil {
 		unix.Close(fd)
 		return -1, st, fmt.Errorf("stat volume %s: %w", v.mountPath, err)
 	}
+	// mountinfo lists hidden mounts too and does not say which one a path
+	// reaches; the directory opened does.
+	if stx.Mask&unix.STATX_MNT_ID == 0 || stx.Mnt_id != uint64(v.mountID) {
+		unix.Close(fd)
+		return -1, st, fmt.Errorf("%s: %w", v.mountPath, ErrOtherMount)
+	}
+	st.Dev, st.Ino, st.Mode = unix.Mkdev(stx.Dev_major, stx.Dev_minor), stx.Ino, uint32(stx.Mode)
 	return fd, st, nil
 }
 

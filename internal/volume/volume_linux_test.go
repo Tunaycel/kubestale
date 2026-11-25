@@ -32,12 +32,31 @@ func procRoot(t *testing.T) (string, string) {
 
 func open(t *testing.T, proc, mount string) *Volume {
 	t.Helper()
-	v, err := Open(proc, pid, mount)
+	v, err := Open(proc, pid, mount, mountID(t, proc), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { v.Close() })
 	return v
+}
+
+// mountID is the ID of the mount the test's directories are on.
+func mountID(t *testing.T, dir string) int {
+	t.Helper()
+	var stx unix.Statx_t
+	if err := unix.Statx(unix.AT_FDCWD, dir, 0, unix.STATX_MNT_ID, &stx); err != nil || stx.Mask&unix.STATX_MNT_ID == 0 {
+		t.Fatalf("mount ID of %s: %v", dir, err)
+	}
+	return int(stx.Mnt_id)
+}
+
+// A directory on another mount than the one mountinfo names is refused: the
+// volume is hidden, and its device is not the one the app opens files on.
+func TestOpenChecksTheMount(t *testing.T) {
+	proc, _ := procRoot(t)
+	if _, err := Open(proc, pid, "/vol", mountID(t, proc)+1, nil); !errors.Is(err, ErrOtherMount) {
+		t.Fatalf("Open on another mount: %v, want ErrOtherMount", err)
+	}
 }
 
 func TestKeyFollowsData(t *testing.T) {
@@ -125,17 +144,47 @@ func TestKeyTooLarge(t *testing.T) {
 	}
 }
 
-// An absolute symlink on the way to the mount path resolves inside the
-// container's root, not the node's.
-func TestOpenResolvesInTheContainersRoot(t *testing.T) {
+// The mount path comes from mountinfo and has no symlinks; one in the
+// container's tree is refused rather than followed, so the container cannot
+// move the walk elsewhere after Open.
+func TestOpenFollowsNoSymlink(t *testing.T) {
 	proc, _ := procRoot(t)
 	root := filepath.Join(proc, "4211", "root")
 	if err := os.Symlink("/vol", filepath.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
-	v := open(t, proc, "/link")
-	if rev, err := v.Revision(); err != nil || rev != "..rev1" {
-		t.Fatalf("Revision through the symlink = %q, %v", rev, err)
+	if _, err := Open(proc, pid, "/link", mountID(t, proc), nil); !errors.Is(err, unix.ELOOP) {
+		t.Fatalf("Open through a symlink: %v, want ELOOP", err)
+	}
+}
+
+// The guard runs before every resolution, and its error stops it.
+func TestGuardRunsBeforeEveryResolution(t *testing.T) {
+	proc, _ := procRoot(t)
+	calls, stop := 0, errors.New("stop")
+	var fail bool
+	v, err := Open(proc, pid, "/vol", mountID(t, proc), func() error {
+		calls++
+		if fail {
+			return stop
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Revision(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Key("password"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Fatalf("guard ran %d times for Open, Revision and Key", calls)
+	}
+	fail = true
+	if _, err := v.Revision(); !errors.Is(err, stop) {
+		t.Fatalf("Revision with a failing guard: %v", err)
 	}
 }
 

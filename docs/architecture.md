@@ -245,16 +245,14 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
   false` blocks file capabilities. KEP-2763's ambient capabilities would lift this; its release
   status was not checked.
 - Key files are read through a volume handle opened with `openat2`: the volume directory with
-  `RESOLVE_IN_ROOT` relative to `/proc/<pid>/root`, each key with `RESOLVE_BENEATH`,
-  `RESOLVE_NO_XDEV` and `RESOLVE_NO_MAGICLINKS`, first as `O_PATH`. A key must be a regular file of at
-  most 1 MiB (the API server's limit) before it is opened for reading. A container that can write
-  to the volume therefore cannot make kubestale, root on the node, open a node file, a device or
-  a FIFO through a symlink. Linux 5.6+, below Layer 1's own floor. The directory is resolved again
-  for every read and must keep the device and inode `Open` found; it is never held open, since an
-  open descriptor would hold back the inotify events that report the pod going away. Known limit:
-  a container that renames a parent of the mount path between the mountinfo read and `Open` makes
-  kubestale watch a directory of its own root instead of the volume; the reads stay inside the
-  container and the run can only end `INCONCLUSIVE` or mislead about that container's own files.
+  `RESOLVE_IN_ROOT` and `RESOLVE_NO_SYMLINKS` relative to `/proc/<pid>/root`, each key with
+  `RESOLVE_BENEATH`, `RESOLVE_NO_XDEV` and `RESOLVE_NO_MAGICLINKS`, first as `O_PATH`. A key must be
+  a regular file of at most 1 MiB (the API server's limit) before it is opened for reading. A
+  container that can write to the volume therefore cannot make kubestale, root on the node, open a
+  node file, a device or a FIFO through a symlink. Linux 5.8+, Layer 1's own floor. The directory is
+  resolved again for every read, must keep the device and inode `Open` found, and must be on the
+  mount mountinfo names for the path; it is never held open, since an open descriptor would hold
+  back the inotify events that report the pod going away.
 - cgroup v1 and v2 both work: no cgroup ID is used.
 
 Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the verifier processes
@@ -282,11 +280,37 @@ Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [d
   `UNSUPPORTED` by both layers. A handler named otherwise is not recognised; the volume is then
   not found in the reported process's mountinfo and the run ends `INCONCLUSIVE`, still never a
   negative verdict. Only the names are tested, not a real gVisor or Kata node.
-- Key reads have no timeout. A `--mount` that names a FUSE mount served from inside the container,
-  or an NFS mount whose server stops answering, can block resolving or reading a key, and the
-  check then runs past `--wait`. Secret, ConfigMap and projected volumes are tmpfs the kubelet
-  writes and are not affected; serving FUSE needs `/dev/fuse` and the right to mount in
-  the container. Found by reading the code, not reproduced.
+- Keys are reached only through mounts of local filesystems. Every mount a walk to the volume passes
+  through, the volume's own and each ancestor's up to `/` (including mounts hidden under another),
+  must be tmpfs, ramfs, overlay, ext2/3/4, xfs, btrfs, f2fs or zfs, as mountinfo names its type. The
+  mount point must be exactly the given path, and the directory the walk ends in must be on that
+  mount (its mount ID, from `statx`), so a volume hidden by a later mount is refused. A process
+  chrooted into a directory that is no mount point lists no mount at `/` and is refused too. All of
+  this is checked before the volume is first opened and again before every later walk to it, and
+  the walk follows no symlink. The reason is that a lookup or read on FUSE, or on a network
+  filesystem whose server stops answering, waits in the kernel. Measured on Linux 6.6:
+
+  | Volume | Without the check | Now |
+  |---|---|---|
+  | on a FUSE server that never answers a read | `check --wait 5s` still running after 3 minutes; `SIGKILL` left a zombie until the server went away | `INCONCLUSIVE` in under 100 ms |
+  | tmpfs under a FUSE directory, server stopped | no report; killed at 20 s | `INCONCLUSIVE` in under 100 ms |
+  | tmpfs under an NFSv4.1 directory, server unreachable | no report after 15 s with `--wait 3s`; `SIGKILL` ended it | `INCONCLUSIVE` within 1 s |
+
+  With the servers running, the unguarded check finished normally in each ancestor case. Other
+  network filesystems are refused by type but were not measured. A Secret mounted under an NFS or
+  FUSE volume is therefore never checked.
+- A check can still block, past `--wait` and without a report, where mountinfo does not show what
+  can stop answering:
+  - an overlay whose lower layer is FUSE or a network filesystem, as images pulled lazily by a FUSE
+    snapshotter use. Measured with a tmpfs volume mounted in an overlay over a stopped FUSE server:
+    killed at 20 s with no report, while with the server running the check finished. No real lazy
+    snapshotter was tested;
+  - a local filesystem on a network block device (iSCSI, RBD, NBD); not measured;
+  - the mount table is read just before each walk, not together with it. A container that changes
+    its own mounts, or renames directories so that a FUSE or network volume of its pod lands on the
+    path, in that gap can still make the walk enter it.
+- The mount table is not read again when the window closes. A mount made over the volume after the
+  last swap makes the app open files elsewhere, and the check reports `NOT_OPENED_WITHIN_WINDOW`.
 - The init TGID, mount-namespace inode and a tmpfs's anonymous device number are all reused after
   a container restart. `kubestale check` compares the init's start time and the CRI's restart
   count at both ends of the window; the agent's long-lived watches must also be removed when the

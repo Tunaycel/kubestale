@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -62,6 +63,19 @@ const (
 	pidMaxLimit = 1 << 22
 )
 
+// localFilesystems are the filesystem types (mountinfo's) a walk to a key
+// may pass through. The kubelet writes Secret, ConfigMap and projected
+// volumes to tmpfs or the node's disk, and a container's root is overlay.
+// Anything else is never touched: a lookup or read on a FUSE filesystem the
+// container serves itself, or on a network filesystem whose server stops
+// answering, waits in the kernel past --wait. The types come from mountinfo,
+// so deciding needs no call into any filesystem; what an overlay is built
+// on is not listed there (see the known limits in docs/architecture.md).
+var localFilesystems = map[string]bool{
+	"tmpfs": true, "ramfs": true, "overlay": true,
+	"ext2": true, "ext3": true, "ext4": true, "xfs": true, "btrfs": true, "f2fs": true, "zfs": true,
+}
+
 func (o *Options) defaults() {
 	if o.Wait <= 0 {
 		o.Wait = DefaultWait
@@ -91,6 +105,10 @@ func (o *Options) defaults() {
 // target.Key is the key's file name in the volume.
 func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.Report {
 	opt.defaults()
+	// One spelling of the path for this check and for Layer 0.
+	if path.IsAbs(target.MountPath) {
+		target.MountPath = path.Clean(target.MountPath)
+	}
 	rep := kubestale.Report{Target: target}
 	ev := &rep.Evidence
 	finish := func() kubestale.Report {
@@ -115,17 +133,17 @@ func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.
 	pidDir := filepath.Join(opt.ProcRoot, strconv.Itoa(target.PID))
 
 	// The volume.
-	raw, err := os.ReadFile(filepath.Join(pidDir, "mountinfo"))
-	if err != nil {
-		return fail("read mountinfo of pid %d: %v", target.PID, err)
+	if !path.IsAbs(target.MountPath) {
+		return fail("mount path %q is not absolute", target.MountPath)
 	}
-	mounts, err := procfs.ParseMountinfo(bytes.NewReader(raw))
+	mountPath := target.MountPath
+	mounts, err := readMounts(pidDir)
 	if err != nil {
-		return fail("parse mountinfo of pid %d: %v", target.PID, err)
+		return fail("pid %d: %v", target.PID, err)
 	}
-	m, ok := procfs.MountFor(mounts, target.MountPath)
-	if !ok || m.MountPoint == "/" {
-		return fail("%s is not a mount in pid %d's namespace", target.MountPath, target.PID)
+	m, ok := procfs.MountFor(mounts, mountPath)
+	if !ok || m.MountPoint == "/" || m.MountPoint != mountPath {
+		return fail("%s is not a mount in pid %d's namespace", mountPath, target.PID)
 	}
 	ev.Device, ev.FSType = m.Device(), m.FSType
 	ev.PinnedRevision, ev.PinnedRevisionDeleted, ev.SubPath = m.PinnedRevision()
@@ -133,6 +151,9 @@ func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.
 		// Never updated in place; there is nothing to wait for.
 		rep.Verdict, rep.Reason = verdict.Decide(*ev)
 		return rep
+	}
+	if err := walkIsLocal(mounts, m); err != nil {
+		return fail("%v", err)
 	}
 
 	// The process and its namespaces.
@@ -195,10 +216,19 @@ func Check(ctx context.Context, target kubestale.Target, opt Options) kubestale.
 	opens := sub.C
 	ev.ArmedAtNs = opt.Now()
 
-	// 2. The volume watch, then 3. the starting revision. The volume is
-	// opened once, so that nothing inside it can redirect the reads below
-	// to a file outside it (see volume.Volume).
-	vol, err := volume.Open(opt.ProcRoot, target.PID, target.MountPath)
+	// 2. The volume watch, then 3. the starting revision. Reads go through
+	// volume.Volume, so that nothing inside the volume can redirect them to
+	// a file outside it. Every read walks the container's directories
+	// again, so the mount table is checked again before each walk: the
+	// volume must still be the mount found above, with nothing but local
+	// filesystems on the way to it.
+	vol, err := volume.Open(opt.ProcRoot, target.PID, m.MountPoint, m.ID, func() error {
+		mounts, err := readMounts(pidDir)
+		if err != nil {
+			return err
+		}
+		return walkIsLocal(mounts, m)
+	})
 	if err != nil {
 		return fail("open volume: %v", err)
 	}
@@ -358,6 +388,44 @@ func drainEvents(ch <-chan observer.Event, seen []observer.Event) []observer.Eve
 			return seen
 		}
 	}
+}
+
+func readMounts(pidDir string) ([]procfs.Mount, error) {
+	raw, err := os.ReadFile(filepath.Join(pidDir, "mountinfo"))
+	if err != nil {
+		return nil, fmt.Errorf("read mountinfo: %w", err)
+	}
+	mounts, err := procfs.ParseMountinfo(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("parse mountinfo: %w", err)
+	}
+	return mounts, nil
+}
+
+// walkIsLocal reports an error unless vol is still the last mount listed at
+// its mount point and every mount a walk to it passes through, the volume's
+// and its ancestors' up to / including any hidden under another, is a local
+// filesystem. A lookup in a FUSE or network directory on the way blocks as a
+// read in the volume would.
+func walkIsLocal(mounts []procfs.Mount, vol procfs.Mount) error {
+	if cur, ok := procfs.MountFor(mounts, vol.MountPoint); !ok || cur.ID != vol.ID {
+		return fmt.Errorf("the mount at %s changed", vol.MountPoint)
+	}
+	rooted := false
+	for _, m := range procfs.MountsAlong(mounts, vol.MountPoint) {
+		rooted = rooted || m.MountPoint == "/"
+		if !localFilesystems[m.FSType] {
+			return fmt.Errorf("%s is a %s mount on the way to %s; keys are read only through local filesystems, since a lookup or read in another can block past --wait",
+				m.MountPoint, m.FSType, vol.MountPoint)
+		}
+	}
+	if !rooted {
+		// mountinfo lists only what the process's root reaches. Chrooted
+		// into a directory that is no mount point, the process has none at
+		// /, and the filesystem the walk starts on is not known.
+		return fmt.Errorf("no mount at / in the process's mountinfo (it runs chrooted), so the filesystem %s is reached through is unknown", vol.MountPoint)
+	}
+	return nil
 }
 
 func startTime(pidDir string) (uint64, error) {

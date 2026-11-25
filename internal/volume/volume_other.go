@@ -6,7 +6,9 @@ package volume
 type Volume struct{}
 
 // Open reports that opening a volume needs Linux.
-func Open(procRoot string, pid int, mountPath string) (*Volume, error) { return nil, ErrUnsupported }
+func Open(procRoot string, pid int, mountPath string, mountID int, guard func() error) (*Volume, error) {
+	return nil, ErrUnsupported
+}
 
 func (v *Volume) Watch(func(string) (Watcher, error)) (Watcher, error) { return nil, ErrUnsupported }
 func (v *Volume) Close() error                                         { return nil }
