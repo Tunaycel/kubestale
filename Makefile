@@ -2,7 +2,7 @@ BIN     := bin/kubestale
 IMAGE   ?= kubestale:dev
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: build test vet doctor verify-bpf generate check-generate test-integration kernel-matrix image e2e
+.PHONY: build test vet doctor verify-bpf generate check-generate notices check-notices test-integration kernel-matrix image e2e
 
 build:
 	go build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/kubestale
@@ -31,6 +31,14 @@ generate:
 # Fails when the C source changed without `make generate`.
 check-generate:
 	sha256sum -c --quiet $(BPF_SUM)
+
+# Writes THIRD_PARTY_NOTICES from the modules linked into the binary.
+notices:
+	./hack/notices.sh
+
+# Fails when THIRD_PARTY_NOTICES does not match the modules (runs in CI).
+check-notices:
+	./hack/notices.sh - | diff -u THIRD_PARTY_NOTICES - || { echo "THIRD_PARTY_NOTICES is stale: run make notices"; exit 1; }
 
 # Loads the generated object into the running kernel and checks the events it
 # reports, then runs whole checks against a real tmpfs rotation. Linux; the test binary is built as the user and run as root.

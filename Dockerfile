@@ -24,6 +24,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath \
 
 FROM ${RUNTIME_IMAGE}
 COPY --from=build /out/kubestale /kubestale
+COPY --chmod=0444 LICENSE THIRD_PARTY_NOTICES /licenses/
 # No non-root USER, on purpose. kubestale needs CAP_SYS_PTRACE (and CAP_BPF,
 # CAP_PERFMON, CAP_SYS_ADMIN for check). Kubernetes adds capabilities to a
 # container's process only while it runs as UID 0: the switch to another UID
