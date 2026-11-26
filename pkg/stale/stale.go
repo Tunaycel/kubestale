@@ -25,8 +25,9 @@ type Options struct {
 	ReadFile func(string) ([]byte, error)
 }
 
-// Scan checks every process in the mount namespace of target.PID for
-// descriptors that point at a deleted file under target.MountPath.
+// Scan checks every process of target's container (see
+// procfs.ContainerProcesses) for descriptors that point at a deleted file of
+// the volume mounted at target.MountPath.
 func Scan(target kubestale.Target, opt Options) kubestale.Report {
 	if opt.ProcRoot == "" {
 		opt.ProcRoot = "/proc"
@@ -65,17 +66,19 @@ func Scan(target kubestale.Target, opt Options) kubestale.Report {
 	if err != nil {
 		return fail("mount namespace of pid %d: %v", target.PID, err)
 	}
-	pids, err := procfs.ProcessesInMountNS(opt.FS, opt.ProcRoot, ns)
+	pids, err := procfs.ContainerProcesses(opt.FS, opt.ProcRoot, target.PID, ns)
 	if err != nil {
-		return fail("list processes: %v", err)
+		if pids == nil {
+			return fail("list processes: %v", err)
+		}
+		ev.Errors = append(ev.Errors, err.Error())
 	}
 	for _, pid := range pids {
-		held, err := procfs.HeldDeleted(opt.FS, opt.ProcRoot, pid, m.MountPoint)
+		held, err := procfs.HeldDeleted(opt.FS, opt.ProcRoot, pid, m.MountPoint, m.Device())
+		ev.HeldOld = append(ev.HeldOld, held...)
 		if err != nil {
 			ev.Errors = append(ev.Errors, err.Error())
-			continue
 		}
-		ev.HeldOld = append(ev.HeldOld, held...)
 	}
 	rep.Verdict, rep.Reason = verdict.Decide(*ev)
 	return rep

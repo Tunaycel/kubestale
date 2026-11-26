@@ -92,9 +92,17 @@ Each layer works on its own. Higher layers add evidence; none is required by the
 
 ### Layer 0: procfs scan
 
-For every process in the target's mount namespace, kubestale reads `/proc/<pid>/fd/*` and keeps
-the descriptors whose link target lies under the volume's mount path and ends in ` (deleted)`. A deleted
-revision held open is direct evidence of a stale reader.
+kubestale reads `/proc/<pid>/fd/*` of every process of the container: those in the init's mount
+namespace (including processes exec'd into the container) and every descendant of the init, even
+one that moved to a mount namespace of its own. It keeps the descriptors whose link ends in
+` (deleted)` and either lies under the volume's mount path, or runs through a kubelet revision
+directory (`..<timestamp>`) on the volume's device; the second form finds a holder that chrooted or
+sees the volume under another path. A deleted revision held open is direct evidence of a stale
+reader.
+
+A process that cannot be read is left out only if it cannot be the container's: it does not
+descend from the init and its cgroups (readable without ptrace access) are outside the init's.
+Otherwise it might be the holder, and the scan reports `INCONCLUSIVE` instead of leaving it out.
 
 - **Works after the fact.** A rotation that happened before kubestale started is still visible,
   as long as the process keeps the old file open.

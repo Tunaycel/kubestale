@@ -55,10 +55,26 @@ Each layer works on its own. Higher layers add evidence; none is required by the
 
 ### Layer 0: procfs scan (first release)
 
-For every process in the target's mount namespace, read `/proc/<pid>/fd/*` and keep descriptors
-whose link target lies under the volume's mount path and ends in ` (deleted)`. A deleted revision held open is
-direct evidence of a stale reader, and the scan works after the fact, so a rotation that happened
-before the tool started is still visible.
+Read `/proc/<pid>/fd/*` of every process of the container and keep the descriptors that hold a
+deleted revision. A deleted revision held open is direct evidence of a stale reader, and the scan
+works after the fact, so a rotation that happened before the tool started is still visible.
+
+- **Which processes.** Those in the init's mount namespace (the init's descendants and processes
+  exec'd into the container), and every descendant of the init by `/proc/<pid>/stat`'s parent PID,
+  so a child that moved to a mount namespace of its own (`unshare -m`) is still scanned.
+- **Which descriptors.** The link ends in ` (deleted)` and either lies under the volume's mount
+  path, or runs through a kubelet revision directory (`..<timestamp>`) and the open file's device
+  (`stat` through the fd link) is the volume's. The second form finds a holder whose paths differ
+  from the init's mountinfo: a chrooted process, whose descriptors the kernel names from the mount
+  namespace's root while its mountinfo is relative to the chroot. The revision-directory condition
+  keeps other deleted files on a shared node disk (a ConfigMap's filesystem) from matching.
+- **Unreadable is not empty.** A descriptor table or descriptor link of a container process that
+  cannot be read, for any reason other than the process having exited, is an error, so the scan
+  ends `INCONCLUSIVE` unless it found a held revision. A process whose namespace link or `stat`
+  cannot be read is an error too, unless it cannot be the container's: it does not descend from
+  the init and its `/proc/<pid>/cgroup` paths, which need no ptrace access, are outside the
+  init's. That keeps a scanner whose LSM profile confines ptrace to its peers from failing on the
+  node's other processes; this case was not measured on an AppArmor node.
 
 ### Layer 1: eBPF open tracing
 
