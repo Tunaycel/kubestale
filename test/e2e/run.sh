@@ -287,6 +287,17 @@ for w in "${watched[@]}"; do
 		k -n "$NS" exec holder -- cat /etc/secret/password >/dev/null
 	fi
 done
+# E11: the kubelet syncs each pod's volumes on its own schedule, so the subpath
+# pod's copy of the Secret may rotate after the pods above. Its old revision
+# directory is deleted only then, which mountinfo shows as //deleted.
+until k -n "$NS" exec subpath -- grep -q '//deleted /etc/app/password ' /proc/1/mountinfo; do
+	if [ $(($(date +%s) - start)) -ge "$TIMEOUT" ]; then
+		log "kubelet did not rotate the subpath pod's Secret volume within ${TIMEOUT}s"
+		exit 1
+	fi
+	sleep 2
+done
+log "kubelet rotated the subpath pod's Secret volume after $(($(date +%s) - start))s"
 
 # --- after the rotation ------------------------------------------------------
 
