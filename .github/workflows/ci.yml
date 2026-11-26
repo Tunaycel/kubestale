@@ -213,3 +213,43 @@ jobs:
             grep -E '^(kernel|cgroup|btf): |^--- (PASS|FAIL|SKIP)|New: |all tests passed' "$RUNNER_TEMP/kernel.txt" 2>/dev/null || echo "no results"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  cgroupv1:
+    # Matrix row 11: an Ubuntu 22.04 VM booted with cgroup v1 (systemd's
+    # legacy hierarchy) runs the observer and check integration tests.
+    name: cgroup v1 (Ubuntu 22.04)
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install QEMU and enable KVM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"'             | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Integration tests on a cgroup v1 host
+        run: ./hack/cgroupv1-vm.sh | tee "$RUNNER_TEMP/cgroupv1.txt"
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "### cgroup v1 host"
+            echo
+            echo '```'
+            grep -E '^(kernel|systemd|cgroup|btf): |^--- (PASS|FAIL|SKIP)|not a cgroup v1|all tests passed' "$RUNNER_TEMP/cgroupv1.txt" 2>/dev/null || echo "no results"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
