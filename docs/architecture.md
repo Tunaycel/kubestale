@@ -55,8 +55,8 @@ Each layer works on its own. Higher layers add evidence; none is required by the
 
 ### Layer 0: procfs scan (first release)
 
-For every process of the target container, read `/proc/<pid>/fd/*` and keep descriptors whose
-link target is on the volume's device and ends in ` (deleted)`. A deleted revision held open is
+For every process in the target's mount namespace, read `/proc/<pid>/fd/*` and keep descriptors
+whose link target lies under the volume's mount path and ends in ` (deleted)`. A deleted revision held open is
 direct evidence of a stale reader, and the scan works after the fact, so a rotation that happened
 before the tool started is still visible.
 
@@ -235,12 +235,15 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
   dropped the scan cannot read `/proc/<pid>/ns/mnt` and reports `INCONCLUSIVE`, never a clean
   verdict (scenario E12).
 - Layer 1: kernel with BTF; `fexit` (x86_64 5.5+, arm64 about 6.0+); `CAP_BPF` and `CAP_PERFMON`,
-  in practice `CAP_SYS_ADMIN`. Without them, Layer 1 reports `UNSUPPORTED` and Layer 0 still runs.
+  in practice `CAP_SYS_ADMIN`. Without them, loading fails with a permission error and the check
+  reports `INCONCLUSIVE`; a kernel without BTF, `fexit` or the ring buffer makes Layer 1 report
+  `UNSUPPORTED`, and Layer 0 still runs.
 - Naming the volume by Secret or ConfigMap: `get` on pods; `get` on secrets and configmaps for
   the immutable flag. Reading a Secret transfers its data, which kubestale discards; a
   deployment that does not want that grants pods only and accepts `immutable_unknown`.
-- The image runs as UID 0 with every capability dropped except those listed above, unprivileged
-  and with a read-only root filesystem. A non-root user cannot hold them: Kubernetes clears added
+- kubestale runs as UID 0 in a pod that drops every capability except those listed above, is not
+  privileged and has a read-only root filesystem (the image cannot set these; the pod's
+  `securityContext` does, as in `test/e2e/run.sh`). A non-root user cannot hold them: Kubernetes clears added
   capabilities when the container switches from UID 0 (KEP-2763), and `allowPrivilegeEscalation:
   false` blocks file capabilities. KEP-2763's ambient capabilities would lift this; its release
   status was not checked.
@@ -334,7 +337,7 @@ with an E-number run today in `test/e2e/run.sh`.
 | 8 | Two checks on one container at once (E13 + E25) | both correct |
 | 9 | `shareProcessNamespace: true`, reader reparented to pause (E26) | `OPENED_NEW_REVISION` for the app's own open |
 | 10 | Container restarts during the window (E27) | `INCONCLUSIVE`, restart named |
-| 11 | cgroup v1 node (kubelet 1.35+ needs `failCgroupV1: false`); kubestale reads no cgroup data, not run on a v1 host | works |
+| 11 | cgroup v1 node (kubelet 1.35+ needs `failCgroupV1: false`); kubestale reads no cgroup data. The integration tests run on a cgroup v1 VM (`hack/cgroupv1-vm.sh`, CI job `cgroup v1 (Ubuntu 22.04)`); the kind scenarios do not | works |
 | 12 | Kernel without fexit or the ring buffer (`hack/kernel-matrix.sh 5.4`) | Layer 1 `UNSUPPORTED`, Layer 0 runs |
 | 13 | Scanner lacks `CAP_SYS_PTRACE` (E12) | `INCONCLUSIVE`, never clean |
 | 14 | Same files before any rotation (E01, E04, E06) | `NO_OLD_REVISION_HELD`: no false positive |

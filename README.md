@@ -9,17 +9,204 @@ container and reports whether they still hold the old revision open, or opened t
 It is for pods that are deliberately not restarted on a change: secrets rotated by External
 Secrets Operator, Vault or cert-manager, and applications that claim to hot-reload.
 
+![Exploded view of kubestale's layers above a Linux node](docs/images/fig1-layers.svg)
+
+## Contents
+
+- [The problem](#the-problem)
+- [What it shows, and what it does not](#what-it-shows-and-what-it-does-not)
+- [Layer by layer](#layer-by-layer)
+  - [Layer 0: procfs scan](#layer-0-procfs-scan)
+  - [Layer 1: eBPF open tracing](#layer-1-ebpf-open-tracing)
+  - [The check sequence](#the-check-sequence)
+  - [Layer 2: TLS probe (planned)](#layer-2-tls-probe-planned)
+- [Finding the target](#finding-the-target)
+- [Install](#install)
+- [Usage](#usage)
+- [Requirements](#requirements)
+- [How kubestale protects the node](#how-kubestale-protects-the-node)
+- [Package layout](#package-layout)
+- [As a library](#as-a-library)
+- [Development](#development)
+- [Known limits](#known-limits)
+- [Security](#security) · [License](#license)
+
+## The problem
+
+![A Secret volume during a rotation](docs/images/fig2-rotation.svg)
+
+The kubelet never edits a Secret's file in place. It writes the new keys into a fresh
+`..<timestamp>` directory, points `..data_tmp` at it, renames `..data_tmp` over `..data` in one
+step, and then removes the old directory. The path the application opens,
+`/etc/secret/password`, is a link through `..data`, so it names the new revision from the moment
+of the rename.
+
+A process that read its configuration at startup keeps the old value. If it holds the old file
+open, it keeps reading the old inode, which the kubelet has already deleted. The pod stays
+`Running` and `Ready`, and nothing reports the drift until the old credential is revoked or the
+old certificate expires.
+
+Restarting on every change (Helm `checksum/config` annotations, Reloader) avoids the problem.
+kubestale is for the cases where pods are not restarted.
+
 ## What it shows, and what it does not
 
 The signal is file-level. kubestale shows which revision of a file a process holds or opened. It
-does not show what the application does with the value. See
-[docs/architecture.md](docs/architecture.md#2-what-the-tool-claims-and-what-it-does-not).
+does not show what the application does with the value.
 
-| Layer | Needs | Answers |
+| It can show | It cannot show |
+|---|---|
+| A process still holds a deleted revision of the file open | That the app uses the value it holds |
+| No process of the container opened the current revision within the window after the swap | That an app which opened the new file also parsed and applied it |
+| Which process opened the current revision, and when | How an app gets a value from a sidecar over a socket |
+
+Verdicts are named after what was observed:
+
+| Verdict | Meaning | Layer |
 |---|---|---|
-| 0: procfs scan | Linux, `/proc` | Which processes hold a deleted revision open |
-| 1: eBPF (v0.2, `check`) | BTF, `fexit` | Which process opened the current revision, and when |
-| 2: TLS probe (later) | network access | Whether the served certificate is the new one |
+| `OPENED_NEW_REVISION` | A process of the target container (not an exec'd one) opened the current revision for reading. | 1 |
+| `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open. | 0 |
+| `NO_OLD_REVISION_HELD` | No process holds a deleted revision open. It does not show that the current one was read. | 0 |
+| `NOT_OPENED_WITHIN_WINDOW` | The observer was armed before the rotation, lost no events, and saw no open of the current revision in the window. | 1 |
+| `NOT_UPDATABLE` | The file can never change in place: a `subPath` mount or an immutable Secret or ConfigMap. | 0, API |
+| `NO_CHANGE` | The rotation did not change the watched key's content. | 1 |
+| `INCONCLUSIVE` | Something could not be observed: lost events, a read error, a PID or mount that cannot be read, a rotation before the observer was armed, a restarted container. | any |
+| `UNSUPPORTED` | The kernel or node cannot run the requested layer. | any |
+
+**Rule:** what was not observed is never reported as a negative verdict. The order is:
+`NOT_UPDATABLE`, then `UNSUPPORTED` for a sandboxed runtime, then `INCONCLUSIVE` for a container
+restart. After that, positive evidence (an open of the new revision, an old revision held) stands
+even when another part of the run failed; a kernel that cannot run Layer 1 gives `UNSUPPORTED`;
+and any other error ends in `INCONCLUSIVE`. A target that cannot be resolved through the CRI or
+the API server is a setup error (exit 2) with no report.
+
+## Layer by layer
+
+Each layer works on its own. Higher layers add evidence; none is required by the ones below.
+
+| Layer | Command | Needs | Answers |
+|---|---|---|---|
+| 0: procfs scan | `kubestale scan` | Linux, `hostPID`, `CAP_SYS_PTRACE` | Which processes hold a deleted revision open |
+| 1: eBPF open tracing | `kubestale check` | Layer 0's needs, plus BTF, `fexit`, `CAP_BPF`, `CAP_PERFMON` (in practice `CAP_SYS_ADMIN`), Linux 5.8+ | Which process opened the current revision, and when |
+| 2: TLS probe | planned | network access | Whether the served certificate is the new one |
+
+### Layer 0: procfs scan
+
+For every process in the target's mount namespace, kubestale reads `/proc/<pid>/fd/*` and keeps
+the descriptors whose link target lies under the volume's mount path and ends in ` (deleted)`. A deleted
+revision held open is direct evidence of a stale reader.
+
+- **Works after the fact.** A rotation that happened before kubestale started is still visible,
+  as long as the process keeps the old file open.
+- **The mount.** The target's `/proc/<pid>/mountinfo` names the volume's mount, its filesystem
+  and its device (field 3, `major:minor`, the kernel's `sb->s_dev`). The report shows the device,
+  and Layer 1 uses it as part of its key; each Secret volume is its own tmpfs.
+- **subPath.** A `subPath` mount binds one file inside one `..<timestamp>` directory and stays
+  there. After the next rotation mountinfo shows the mount's root ending in `//deleted`, and the
+  report names the pinned revision as `NOT_UPDATABLE`. A mountinfo line of that kind, cut after
+  the filesystem type:
+
+  ```
+  5963 5950 0:863 /..2026_11_14_15_56_18.1452380136/password//deleted /etc/app/password ro - tmpfs
+  ```
+
+- **Missing capability.** Without `CAP_SYS_PTRACE` the scan cannot read `/proc/<pid>/ns/mnt`
+  and reports `INCONCLUSIVE`, not a clean verdict (end-to-end scenario E12).
+
+`NO_OLD_REVISION_HELD` only says that no old revision is held. A process that read the value once
+and closed the file looks the same as one that never read it; Layer 1 answers that.
+
+### Layer 1: eBPF open tracing
+
+![Layer 1's in-kernel filter](docs/images/fig3-ebpf.svg)
+
+One eBPF program runs on `fexit/security_file_open`, the LSM hook every open passes once the file
+is set up. The LSM interface keeps its signature across kernels; VFS internals do not: an earlier
+design attached to `do_filp_open`, which is absent from the BTF of Linux 7.0.
+
+Every open on the node reaches the program. It filters in the kernel, cheapest test first:
+
+1. **Result and mode.** The hook returned 0 (the open was allowed) and `f_mode & FMODE_READ`.
+   Denied and write-only opens stop here; `O_PATH` opens never reach the hook.
+2. **Volume and container.** `(f_inode->i_sb->s_dev, task->nsproxy->mnt_ns->ns.inum)` must be a
+   key of the `watches` map. The mount namespace ties the key to the container. A Secret or
+   projected volume is its own tmpfs, so the device alone selects it. ConfigMap and downward API
+   volumes live on the filesystem of the kubelet's root directory; the key then admits the
+   container's other disk-backed volumes too, and user space drops those by inode.
+3. **Lineage.** The `real_parent` chain must reach the container's init process within 32
+   tasks, the opener included.
+   `kubectl exec` and exec probes descend from the runtime's shim, not from init, so a probe that
+   `cat`s the file never counts. The comparison uses PIDs as the agent's PID namespace numbers
+   them, so it also works on nodes that run in a PID namespace themselves (kind, nested
+   containers, WSL). With `shareProcessNamespace`, the pause process counts as an init too,
+   because a daemon that double-forks is reparented to it; this needs a target found through the
+   CRI, and with `--pid` such a daemon's opens are not counted.
+
+What passes goes to a ring buffer as `(ktime, ino, dev, mnt_ns, tgid, comm, f_mode)`. User space
+keeps an event only if its inode is one of the recorded revisions, its device is the volume's, and
+its time is not after the window's end. Because the filter is armed **before** the rotation, an application
+that reopens the file within microseconds of the rename is not missed.
+
+### The check sequence
+
+![Timeline of kubestale check](docs/images/fig4-check.svg)
+
+`kubestale check` makes "armed before the rotation" true by construction:
+
+1. Read mountinfo. A `subPath` mount is `NOT_UPDATABLE` at once; nothing is armed.
+2. Record the init process's start time (`/proc/<pid>/stat`, field 22).
+3. Arm the eBPF watch, then an inotify watch on the volume directory (it reports `..data` being
+   renamed in), and only then read the starting
+   revision and a hash of the key. Any swap inotify reports therefore happened after the eBPF
+   watch was armed. The CLI prints `armed on <mountPath>` to stderr at this point.
+4. On each swap: if `..data` still names the starting revision, the swap is ignored; if the key's
+   hash is unchanged, another source of a projected volume rotated and the check keeps waiting
+   (`NO_CHANGE` if nothing else arrives within `--wait`). Otherwise the new inode is recorded
+   and the window (`--window`) starts.
+5. When the window closes, kubestale keeps reading events for another 200 ms, so that opens
+   already in the ring buffer arrive. Event times and the window's end are both
+   `CLOCK_MONOTONIC`. kubestale's own reads of the key are excluded.
+6. The lost-event counters and the init's start time are compared with their values at the
+   start, and Layer 0 runs to find processes still holding the old revision. When the target
+   came from the CRI, the CLI asks the runtime again: a different container ID or restart count
+   means the container was replaced.
+
+A rotation before the watches are armed is never counted: unless Layer 0 finds an old revision
+held, the result is `INCONCLUSIVE` (no rotation observed), never `NOT_OPENED_WITHIN_WINDOW`. Lost
+events and read errors do the same when no open was seen; a container restart always does.
+
+Several checks of the same volume and container in one process share one kernel watch. Each has
+its own subscription and its own count of events it fell behind on, so one check's backlog never
+marks another's window.
+
+### Layer 2: TLS probe (planned)
+
+For TLS Secrets, connect to the container's port and compare the served certificate's serial with
+the one in the current revision. It is the only layer that shows the value is in use, and it needs
+no privileges on the node.
+
+## Finding the target
+
+kubestale needs the container's init process and the path the volume is mounted at.
+
+- **Through the CRI.** `-n <namespace> --pod <pod> [--container <name>]` asks the runtime's CRI
+  socket (containerd, CRI-O, k3s, or `--cri-endpoint`) for the running container. Its verbose
+  status gives the init PID, the restart count and every bind mount with its host path.
+- **By Secret or ConfigMap.** `--secret` or `--configmap` reads the pod spec from the API server.
+  The pod's UID must equal the one the CRI reports, so a pod recreated under the same name is
+  refused. Every volume that projects the object is found (a `secret` or `configMap` volume, or a
+  source of a `projected` one), `items` mappings are followed, and the object's `immutable` flag
+  is read. An immutable object is `NOT_UPDATABLE`.
+- **By path.** `--mount <path>` names the volume directly and needs no API access.
+- **Without a CRI.** `--pid` takes the container's init process as the node numbers it
+  (`crictl inspect`, `info.pid`). It must be the init, not any process in the container: opens
+  count only from the init and its descendants.
+- **Restarts.** During a `check`, a restart is detected (the init's start time, and the CRI's
+  container ID and restart count) and reported as `INCONCLUSIVE` with the restart named. `scan` is
+  a single snapshot.
+- **Sandboxed runtimes.** gVisor and Kata run the container in their own kernel, so its opens
+  never reach the host's hook. They are recognised from the CRI's runtime type and handler
+  (`runsc`, `gvisor`, `kata`) and reported `UNSUPPORTED`.
 
 ## Install
 
@@ -32,8 +219,8 @@ curl -fsSLO https://github.com/Tunaycel/kubestale/releases/download/v0.2.0/SHA25
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Layer 1 is verified on x86_64 kernels 5.10 to 7.0 and on the arm64 CI runner's kernel (Linux 7.0);
-no other arm64 kernel or hardware is tested.
+Layer 1 is verified on x86_64 Linux 5.10, 5.15, 6.1, 6.6, 6.12 and 7.0, and on the arm64 CI
+runner's kernel (Linux 7.0); no other arm64 kernel or hardware is tested.
 
 ## Usage
 
@@ -49,17 +236,66 @@ kubestale check -n prod --pod api-7f9c --container api --secret db-creds --key p
   --wait 5m --window 60s
 ```
 
-The container is found through the runtime's CRI socket (containerd, CRI-O, k3s), so kubestale
-needs `hostPID` and the socket. `--secret` or `--configmap` reads the pod spec to find where the
-key is mounted, following `items` and projected volumes, and reports an immutable object as
-`NOT_UPDATABLE`; it needs `get` on pods, and on secrets or configmaps for the immutable flag.
-`--mount <path>` names the volume directly and needs no API access. `--container` may be omitted when the pod runs one container.
-Without a CRI, `--pid` takes the container's init process as the node numbers it (`crictl
-inspect`, `info.pid`); not any process in the container: opens count only from the init and its
-descendants, so an exec probe's read never does.
+`--container` may be omitted when the pod runs one container. `--wait` (default 5m) bounds the
+wait for a rotation that changes the key; `--window` (default 60s) is how long after the rotation
+an open counts. The report is JSON on stdout.
 
-Exit codes: 0 nothing stale found, 1 stale or non-updatable file, 2 usage error,
-3 inconclusive or unsupported.
+Exit codes: 0 the new revision was opened or no old revision is held, 1 stale or non-updatable file, 2 usage or setup error (no
+report), 3 inconclusive, unsupported or no change.
+
+## Requirements
+
+| What | Needed for | Why |
+|---|---|---|
+| `hostPID` | both layers | to see the container's processes in `/proc` |
+| `CAP_SYS_PTRACE` | both layers | the kernel checks ptrace read access before it shows another process's fd table or namespace links; `check` also reads the volume through `/proc/<pid>/root` |
+| `CAP_BPF`, `CAP_PERFMON` (in practice `CAP_SYS_ADMIN`, which the end-to-end tests add for attaching `fexit`) | Layer 1 | to load and attach the program; when loading fails for lack of permission the check reports `INCONCLUSIVE` |
+| Kernel with BTF and `fexit`, Linux 5.8+ | Layer 1 | `fexit` is x86_64 5.5+ and about 6.0+ on arm64; the BPF ring buffer and `statx` mount IDs need 5.8. A kernel that lacks them makes Layer 1 report `UNSUPPORTED`, and Layer 0 still runs (tested on 5.4) |
+| the CRI socket | `-n`/`--pod` | to find the init PID and the container's mounts |
+| `get` on pods | `--secret`, `--configmap` | to read the pod spec |
+| `get` on secrets and configmaps | the immutable flag | without it the flag is reported unknown (`immutable_unknown`) and the run goes on |
+
+Run it as UID 0 in a pod that drops every other capability, is not privileged and has a
+read-only root filesystem, as the end-to-end tests do. cgroup v1 and v2 both work: no cgroup data is used, and the integration
+tests also run on a cgroup v1 VM in CI.
+
+## How kubestale protects the node
+
+kubestale runs as root on the node and reads files a container controls. It is built so that the
+container cannot turn that against the node:
+
+- **No symlinks out of the volume.** Keys are read through `openat2`: the volume directory with
+  `RESOLVE_IN_ROOT` and `RESOLVE_NO_SYMLINKS` relative to `/proc/<pid>/root`, each key with
+  `RESOLVE_BENEATH`, `RESOLVE_NO_XDEV` and `RESOLVE_NO_MAGICLINKS`. A key must be a regular file
+  of at most 1 MiB before it is opened for reading. A container that can write to its volume
+  cannot make kubestale read a node file, a device or a FIFO.
+- **The right mount.** The directory is resolved again for every read, must keep the device and
+  inode it had, and must be on the mount mountinfo names for the path (`statx` mount ID). A volume
+  hidden by a later mount, or a chrooted process with no mount at `/`, is refused.
+- **No waiting on remote filesystems.** Every mount on the way to the volume must be a local
+  filesystem (tmpfs, ramfs, overlay, ext2/3/4, xfs, btrfs, f2fs, zfs). A volume on or under FUSE
+  or NFS is refused with `INCONCLUSIVE` instead of blocking: measured on Linux 6.6, a check that
+  used to hang past `--wait` now ends in under a second.
+
+What remains is listed under [Known limits](docs/architecture.md#7-known-limits), for example an
+overlay whose lower layer is FUSE.
+
+## Package layout
+
+![kubestale's Go packages in tiers](docs/images/fig5-packages.svg)
+
+| Package | Role |
+|---|---|
+| `cmd/kubestale` | CLI: flags, target resolution, JSON report, exit codes |
+| `pkg/check` | the Layer 1 check sequence above |
+| `pkg/stale` | the Layer 0 scan |
+| `pkg/kubestale` | public types: `Target`, `Report`, `Verdict` |
+| `internal/observer` | loads `bpf/kubestale.bpf.c`, one ring buffer reader, shared watches |
+| `internal/procfs` | mountinfo parser, fd scan, namespace links |
+| `internal/volume` | revision watcher, key hash, `openat2` volume handle |
+| `internal/resolve` | CRI lookup, pod spec, immutable flag |
+| `internal/verdict` | evidence to verdict, the only place a verdict is decided |
+| `test/e2e` | kind scenarios: the adversarial test matrix |
 
 ## As a library
 
@@ -79,6 +315,23 @@ make test        # unit tests, any OS
 make generate    # bpf2go, needs Linux and clang
 make build
 ```
+
+The kernel matrix, the cgroup v1 VM, the end-to-end scenarios on kind and every Make target are
+described in [docs/development.md](docs/development.md). The full design is in
+[docs/architecture.md](docs/architecture.md).
+
+## Known limits
+
+The main ones:
+
+- An app that opens the new file and rejects its content is still `OPENED_NEW_REVISION`.
+- An app that reads a value only when it needs it (a new database connection) can be correct and
+  still show `NOT_OPENED_WITHIN_WINDOW`. The window is configurable.
+- An event proves a read-mode open that the LSM allowed, not that the content was read.
+- With `shareProcessNamespace`, an exec'd process that double-forks is reparented to pause and its
+  opens count as the container's.
+
+The full list is in [docs/architecture.md](docs/architecture.md#7-known-limits).
 
 ## Security
 
