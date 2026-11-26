@@ -268,7 +268,8 @@ Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [d
   still show `NOT_OPENED_WITHIN_WINDOW`. The window is configurable and the verdict says so.
 - Layer 1 is verified on x86_64 Linux 5.10, 5.15, 6.1, 6.6, 6.12 (kernel matrix) and 7.0 (CI
   runner). On 5.4, which has no BPF ring buffer, it reports `UNSUPPORTED` and Layer 0 runs; that
-  too is tested. arm64 needs about 6.0 for `fexit` and is not tested.
+  too is tested. arm64 needs about 6.0 for `fexit`; it is tested only on the arm64 CI runner's
+  kernel (Linux 7.0), with the same integration tests.
 - An event proves a read-mode open that the LSM allowed, not that the content was read. The
   open's `f_op->open` runs after the hook and can still fail; negligible for tmpfs, documented
   rather than filtered.

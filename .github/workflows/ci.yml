@@ -45,6 +45,10 @@ jobs:
           fi
       - name: Generated eBPF object matches its source
         run: make check-generate
+      - name: THIRD_PARTY_NOTICES matches the linked modules
+        run: |
+          go mod download
+          make check-notices
       - run: go vet ./...
       - run: go vet -tags integration ./...
       - run: go test -race -count=1 ./...

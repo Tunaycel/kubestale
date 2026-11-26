@@ -32,7 +32,8 @@ curl -fsSLO https://github.com/Tunaycel/kubestale/releases/download/v0.2.0/SHA25
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Layer 1 is verified on x86_64 kernels 5.10 to 7.0. The arm64 build is published but not tested.
+Layer 1 is verified on x86_64 kernels 5.10 to 7.0 and on the arm64 CI runner's kernel (Linux 7.0);
+no other arm64 kernel or hardware is tested.
 
 ## Usage
 
@@ -78,3 +79,14 @@ make test        # unit tests, any OS
 make generate    # bpf2go, needs Linux and clang
 make build
 ```
+
+## Security
+
+Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). The eBPF program in `bpf/` is dual-licensed MIT OR
+GPL-2.0-only, so its license string is GPL-compatible, which the kernel requires before a program
+may call GPL-only helpers such as `bpf_get_current_task`. Third-party licenses are in
+[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
