@@ -24,4 +24,10 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath \
 
 FROM ${RUNTIME_IMAGE}
 COPY --from=build /out/kubestale /kubestale
+# No non-root USER, on purpose. kubestale needs CAP_SYS_PTRACE (and CAP_BPF,
+# CAP_PERFMON, CAP_SYS_ADMIN for check). Kubernetes adds capabilities to a
+# container's process only while it runs as UID 0: the switch to another UID
+# clears them (KEP-2763), and allowPrivilegeEscalation: false also blocks
+# file capabilities. The pods drop every other capability, run unprivileged
+# with a read-only root filesystem; see docs/architecture.md.
 ENTRYPOINT ["/kubestale"]

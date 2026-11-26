@@ -63,7 +63,7 @@ func (t *target) unsupported() (kubestale.Report, bool) {
 
 func (t *target) close() {
 	if t.cri != nil {
-		t.cri.Close()
+		_ = t.cri.Close() // a socket client; nothing to report on close
 	}
 }
 

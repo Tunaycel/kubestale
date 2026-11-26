@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 
@@ -36,6 +37,7 @@ func Scan(target kubestale.Target, opt Options) kubestale.Report {
 	if opt.ReadFile == nil {
 		opt.ReadFile = os.ReadFile
 	}
+	target.MountPath = path.Clean(target.MountPath)
 	rep := kubestale.Report{Target: target}
 	ev := &rep.Evidence
 	fail := func(format string, a ...any) kubestale.Report {

@@ -70,3 +70,18 @@ func TestScan(t *testing.T) {
 		})
 	}
 }
+
+// The path names the same mount however it is written: with "..", doubled
+// or trailing slashes the scan must look at the volume it resolves to.
+func TestScanCleansMountPath(t *testing.T) {
+	held := map[string]string{"3": "/etc/secret/..2026_11_14_10_00_00.1/db (deleted)"}
+	for _, p := range []string{"/etc/secret/", "/etc//secret", "/etc/app/../secret", "/etc/app/password/../../secret"} {
+		rep := scan(t, p, held)
+		if rep.Verdict != kubestale.HoldsOldRevision {
+			t.Errorf("%s: verdict %s (%s), want %s", p, rep.Verdict, rep.Reason, kubestale.HoldsOldRevision)
+		}
+		if rep.Target.MountPath != "/etc/secret" {
+			t.Errorf("%s: report names %s", p, rep.Target.MountPath)
+		}
+	}
+}

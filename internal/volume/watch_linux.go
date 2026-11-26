@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -119,18 +117,4 @@ func MonoNow() uint64 {
 	var ts unix.Timespec
 	_ = unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts)
 	return uint64(ts.Nano())
-}
-
-// KeyInode returns the inode of dir/key after following ..data, which is
-// what an application opening the key's path gets.
-func KeyInode(dir, key string) (uint64, error) {
-	fi, err := os.Stat(filepath.Join(dir, key))
-	if err != nil {
-		return 0, err
-	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, fmt.Errorf("stat %s: no inode", key)
-	}
-	return st.Ino, nil
 }

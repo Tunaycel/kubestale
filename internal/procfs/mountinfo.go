@@ -83,7 +83,11 @@ func ParseMountinfo(r io.Reader) ([]Mount, error) {
 }
 
 func parseLine(line string) (Mount, error) {
-	f := strings.Fields(line)
+	// One space separates fields, and the kernel escapes every space, tab,
+	// newline and backslash inside one. Nothing else may split a line: a
+	// container picks the names in a mount's root, and a vertical tab in one
+	// stays raw.
+	f := strings.Split(line, " ")
 	sep := -1
 	for i := 6; i < len(f); i++ {
 		if f[i] == "-" {
@@ -153,6 +157,19 @@ func MountFor(mounts []Mount, path string) (Mount, bool) {
 		}
 	}
 	return best, found
+}
+
+// MountsAlong returns every mount a walk to path passes through: the one at
+// path and those at each of its ancestors, including mounts hidden under
+// another at the same place.
+func MountsAlong(mounts []Mount, path string) []Mount {
+	var out []Mount
+	for _, m := range mounts {
+		if within(path, m.MountPoint) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func within(path, dir string) bool {

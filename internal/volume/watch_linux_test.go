@@ -111,20 +111,3 @@ func TestWatcherCloseWithUnreadEvents(t *testing.T) {
 		t.Fatal("Close blocked on an unread event")
 	}
 }
-
-func TestKeyInodeFollowsData(t *testing.T) {
-	dir := t.TempDir()
-	rotate(t, dir, "..rev1", "password", "one")
-	a, err := KeyInode(dir, "password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rotate(t, dir, "..rev2", "password", "two")
-	b, err := KeyInode(dir, "password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a == b {
-		t.Fatal("inode did not change with the revision")
-	}
-}
