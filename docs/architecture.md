@@ -53,10 +53,38 @@ Each layer works on its own. Higher layers add evidence; none is required by the
 
 ### Layer 0: procfs scan (first release)
 
-For every process in the target's mount namespace, read `/proc/<pid>/fd/*` and keep descriptors
-whose link target lies under the volume's mount path and ends in ` (deleted)`. A deleted revision held open is
-direct evidence of a stale reader, and the scan works after the fact, so a rotation that happened
-before the tool started is still visible.
+Read `/proc/<pid>/fd/*` of every process of the container and keep the descriptors that hold a
+deleted revision. A deleted revision held open is direct evidence of a stale reader, and the scan
+works after the fact, so a rotation that happened before the tool started is still visible.
+
+- **Which processes.** Those in the init's mount namespace (the init's descendants and processes
+  exec'd into the container), and every descendant of the init by `/proc/<pid>/stat`'s parent PID,
+  so a child that moved to a mount namespace of its own (`unshare -m`) is still scanned.
+- **Which descriptors.** The link ends in ` (deleted)`, and the mount the file was opened through
+  (`mnt_id` in `/proc/<pid>/fdinfo/<fd>`, looked up in the holder's mountinfo, then the init's) is
+  on the volume's device with a root at or below the volume mount's root. The path in the link is
+  not used: a chrooted holder's descriptors are named from the mount namespace's root while its
+  mountinfo is relative to the chroot, and a holder in a mount namespace of its own may see the
+  volume elsewhere. Two ConfigMaps on the node's disk share a device but have different roots, so
+  one's revisions never count for the other. A subPath mount of the same volume does not count
+  either: it is pinned to one revision and reads as deleted after every rotation however recently
+  it was opened (a subPath is reported as `NOT_UPDATABLE` when it is the target). A deleted file
+  on a mount in neither table is not the volume's (a memfd, a pipe), unless its path runs through
+  a revision directory: then it may have been opened through a mount detached since, and the scan
+  ends `INCONCLUSIVE`.
+- **Unreadable is not empty.** A descriptor table or descriptor link of a container process that
+  cannot be read, for any reason other than the process having exited, is an error, so the scan
+  ends `INCONCLUSIVE` unless it found a held revision. A process whose namespace link or `stat`
+  cannot be read is an error too, unless it cannot be the container's: it does not descend from
+  the init and its `/proc/<pid>/cgroup` paths, which need no ptrace access, are outside the
+  container's cgroups. The container's cgroup is the init's, without a trailing `/init.scope`, in
+  each hierarchy where it differs from the init's parent (the runtime's shim) and from `/`; a
+  hierarchy inherited from the runtime does not tell containers apart and is ignored. Unknown
+  cgroups count as inside. That keeps a scanner whose LSM profile confines ptrace to its peers
+  from failing on the node's other processes; this case was not measured on an AppArmor node.
+- **Exited leaders.** A thread-group leader that exited while its other threads run reads as a
+  zombie without namespaces; it is treated as unreadable, since its threads may hold the file. A
+  listing that no longer contains the init is an error.
 
 ### Layer 1: eBPF open tracing
 
@@ -262,6 +290,11 @@ Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [d
 
 ## 7. Known limits
 
+- Layer 0 finds a container's processes by mount namespace and by parent PID. A process that
+  moved to a mount namespace of its own and was then reparented away from the init (to `pause`
+  with `shareProcessNamespace`, or to a subreaper) is not found; neither is a thread with its own
+  descriptor table or mount namespace whose leader is alive. The process list is read once, so a
+  PID reused during the listing can be misread.
 - An app that opens the new file and rejects its content is `OPENED_NEW_REVISION`.
 - With `shareProcessNamespace: true` the pod's PID 1 is `pause`; the init PID must come from the
   CRI, never from "PID 1 of the namespace".
