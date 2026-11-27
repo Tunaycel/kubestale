@@ -79,6 +79,11 @@ func Scan(target kubestale.Target, opt Options) kubestale.Report {
 		if err != nil {
 			ev.Errors = append(ev.Errors, err.Error())
 		}
+		mapped, err := procfs.HeldMapped(opt.FS, opt.ProcRoot, pid, m, m.MountPoint)
+		ev.HeldOld = append(ev.HeldOld, mapped...)
+		if err != nil {
+			ev.Errors = append(ev.Errors, err.Error())
+		}
 	}
 	rep.Verdict, rep.Reason = verdict.Decide(*ev)
 	return rep

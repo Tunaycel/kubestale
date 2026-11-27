@@ -20,6 +20,10 @@ func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	if e.Immutable {
 		return kubestale.NotUpdatable, "the Secret or ConfigMap is immutable, so the kubelet never updates it"
 	}
+	if e.EnvOnly {
+		return kubestale.NotUpdatable, "the key reaches the container only as environment variable(s) " + strings.Join(e.EnvVars, ", ") +
+			", which the kubelet sets at start and never updates; only a restart picks up a new value"
+	}
 	if e.SandboxedRuntime != "" {
 		return kubestale.Unsupported, "the container runs under " + e.SandboxedRuntime + ", which has its own kernel; the host cannot see its files or opens"
 	}
@@ -37,6 +41,9 @@ func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	}
 	if len(e.HeldOld) > 0 {
 		h := e.HeldOld[0]
+		if h.Mapped {
+			return kubestale.HoldsOldRevision, fmt.Sprintf("pid %d maps a deleted revision into memory: %s", h.PID, h.Path)
+		}
 		return kubestale.HoldsOldRevision, fmt.Sprintf("pid %d holds a deleted revision open on fd %d: %s", h.PID, h.FD, h.Path)
 	}
 

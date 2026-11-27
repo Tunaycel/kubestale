@@ -241,6 +241,11 @@ if ! grep -q '"immutable": true' <<<"$SCAN_REPORT"; then
 	fail E21 "the report does not mark the Secret immutable"
 fi
 pod_scan E22 "check on an immutable Secret returns without waiting" NOT_UPDATABLE 1 check -n "$NS" --pod frozen-holder --secret frozen --key token
+pod_scan E29 "Secret key only in the environment is never updated" NOT_UPDATABLE 1 scan -n "$NS" --pod env-holder --secret app-secret --key password
+if ! grep -q '"env_only": true' <<<"$SCAN_REPORT" || ! grep -q '"DB_PASS"' <<<"$SCAN_REPORT"; then
+	fail E29 "the report does not name the environment variable"
+fi
+pod_scan E30 "check on a key only in the environment returns without waiting" NOT_UPDATABLE 1 check -n "$NS" --pod env-holder --secret app-secret --key password
 SA=kubestale-pods-only pod_scan E23 "no access to Secrets: immutability unknown, verdict unchanged" NO_OLD_REVISION_HELD 0 scan -n "$NS" --pod holder --secret app-secret
 if ! grep -q '"immutable_unknown": true' <<<"$SCAN_REPORT"; then
 	fail E23 "the report does not say immutability is unknown"

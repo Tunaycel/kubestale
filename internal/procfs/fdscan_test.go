@@ -451,3 +451,79 @@ func equal(a, b []int) bool {
 	}
 	return true
 }
+
+// --- mapped files (B2) ------------------------------------------------------
+
+const maps = `7f0000000000-7f0000001000 r--s 00000000 00:45 12 /etc/secret/..2026_11_14_10_00_00.1/db-pass (deleted)
+7f0000001000-7f0000002000 r--s 00000000 00:45 12 /etc/secret/..2026_11_14_10_00_00.1/db-pass (deleted)
+7f0000002000-7f0000003000 r--s 00000000 00:45 13 /etc/secret/..2026_11_14_11_00_00.2/db-pass
+7f0000003000-7f0000004000 r--s 00000000 00:45 14 /etc/app/password (deleted)
+7f0000004000-7f0000005000 r--s 00000000 00:46 15 /etc/other/..2026_11_14_10_00_00.1/k (deleted)
+7f0000005000-7f0000006000 r--s 00000000 00:45 16 /jail/etc/secret/..2026_11_14_10_00_00.1/my key (deleted)
+7f0000006000-7f0000007000 rw-p 00000000 00:00 0 
+`
+
+// A process that mapped a revision and closed the descriptor still reads
+// the old content.
+func TestHeldMapped(t *testing.T) {
+	f := procFixture()
+	f.files["/proc/42/maps"] = maps
+	other := mountByID(t, 2)
+	other.Minor = 70 // maps prints 0:70 as 00:46
+	got, err := HeldMapped(f, "/proc", 42, other, "/elsewhere")
+	if err != nil || len(got) != 1 || got[0].Path != "/etc/other/..2026_11_14_10_00_00.1/k (deleted)" {
+		t.Fatalf("device 0:70: got %+v, %v; want only /etc/other's revision", got, err)
+	}
+	got, err = HeldMapped(f, "/proc", 42, mountByID(t, 2), "/etc/secret") // 0:69, maps 00:45
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"/etc/secret/..2026_11_14_10_00_00.1/db-pass (deleted)",
+		"/jail/etc/secret/..2026_11_14_10_00_00.1/my key (deleted)",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i].Path != want[i] || !got[i].Mapped || got[i].FD != -1 {
+			t.Errorf("got %+v, want mapped %s", got[i], want[i])
+		}
+	}
+}
+
+// On a node-disk volume another volume shares the device: only paths under
+// the mount path count.
+func TestHeldMappedNodeDisk(t *testing.T) {
+	f := procFixture()
+	f.files["/proc/42/maps"] = "7f00-7f01 r--s 0 08:01 7 /etc/b/..2026_11_14_10_00_00.1/k (deleted)\n" +
+		"7f01-7f02 r--s 0 08:01 8 /etc/a/..2026_11_14_10_00_00.1/k (deleted)\n"
+	got, err := HeldMapped(f, "/proc", 42, mountByID(t, 3), "/etc/a")
+	if err != nil || len(got) != 1 || got[0].Path != "/etc/a/..2026_11_14_10_00_00.1/k (deleted)" {
+		t.Fatalf("got %+v, %v; want only /etc/a's revision", got, err)
+	}
+}
+
+func TestHeldMappedUnreadable(t *testing.T) {
+	f := procFixture()
+	f.errs["/proc/42/maps"] = fs.ErrPermission
+	if _, err := HeldMapped(f, "/proc", 42, mountByID(t, 2), "/etc/secret"); err == nil {
+		t.Fatal("unreadable maps must be an error")
+	}
+	delete(f.errs, "/proc/42/maps")
+	if got, err := HeldMapped(f, "/proc", 77, mountByID(t, 2), "/etc/secret"); err != nil || got != nil {
+		t.Fatalf("exited process: got %v, %v", got, err)
+	}
+}
+
+func TestMapsDev(t *testing.T) {
+	for in, want := range map[string][2]uint32{"00:45": {0, 0x45}, "fd:01": {0xfd, 1}, "103:02": {0x103, 2}} {
+		a, b, ok := mapsDev(in)
+		if !ok || a != want[0] || b != want[1] {
+			t.Errorf("%s: got %d:%d %v", in, a, b, ok)
+		}
+	}
+	if _, _, ok := mapsDev("zz"); ok {
+		t.Error("zz must not parse")
+	}
+}

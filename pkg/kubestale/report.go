@@ -36,6 +36,13 @@ type Evidence struct {
 	// ImmutableUnknown: the source was named but the API server did not
 	// allow reading it, so Immutable was not determined.
 	ImmutableUnknown bool `json:"immutable_unknown,omitempty"`
+	// EnvVars are the container's environment variables that take the key
+	// (env valueFrom, or envFrom of the whole source, as "envFrom <prefix>*").
+	// The kubelet sets them when the container starts and never updates them.
+	EnvVars []string `json:"env_vars,omitempty"`
+	// EnvOnly: the key reaches the container only through EnvVars; no
+	// volume of the container projects it.
+	EnvOnly bool `json:"env_only,omitempty"`
 	// For a subPath: the AtomicWriter revision the mount is pinned to, and
 	// whether the kubelet has deleted it since (a later rotation happened).
 	PinnedRevision        string `json:"pinned_revision,omitempty"`
@@ -71,11 +78,16 @@ type Evidence struct {
 	Errors             []string `json:"errors,omitempty"`
 }
 
-// HeldFile is an open descriptor whose file was deleted.
+// HeldFile is an open descriptor, or a memory mapping, whose file was
+// deleted.
 type HeldFile struct {
-	PID  int    `json:"pid"`
-	FD   int    `json:"fd"`
-	Path string `json:"path"`
+	PID int `json:"pid"`
+	// FD is the descriptor; -1 for a mapping.
+	FD int `json:"fd"`
+	// Mapped: the process maps the file into memory (mmap) and may hold no
+	// descriptor for it.
+	Mapped bool   `json:"mapped,omitempty"`
+	Path   string `json:"path"`
 }
 
 // Open is one observed open of the current revision.

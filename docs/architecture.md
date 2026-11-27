@@ -33,7 +33,7 @@ Verdicts are named after what was observed, never after "adoption":
 | `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open. |
 | `NO_OLD_REVISION_HELD` | Layer 0 only: no process holds a deleted revision open. It does not show that the current one was read. |
 | `NOT_OPENED_WITHIN_WINDOW` | The observer was armed before the rotation, lost no events, and saw no open of the current revision in the window. |
-| `NOT_UPDATABLE` | The file can never change in place: a `subPath` mount or an immutable Secret/ConfigMap. |
+| `NOT_UPDATABLE` | The value can never change in the running container: a `subPath` mount, an immutable Secret/ConfigMap, or a key the container takes only as an environment variable. |
 | `NO_CHANGE` | The rotation did not change the watched key's content. |
 | `INCONCLUSIVE` | Anything the tool could not observe: lost events, a read error, an unresolved target, a rotation before the observer was armed, a restarted container. |
 | `UNSUPPORTED` | The kernel or node cannot run the requested layer. |
@@ -72,6 +72,13 @@ works after the fact, so a rotation that happened before the tool started is sti
   on a mount in neither table is not the volume's (a memfd, a pipe), unless its path runs through
   a revision directory: then it may have been opened through a mount detached since, and the scan
   ends `INCONCLUSIVE`.
+- **Mapped files.** `/proc/<pid>/maps` is read too: a process that mapped a revision (`mmap`) and
+  closed the descriptor holds no descriptor for it but still reads the old content. maps gives the
+  file's device and path, not the mount, so a deleted mapping counts when it is on the volume's
+  device and its path lies under the mount path, or, for a tmpfs or ramfs volume (a device of its
+  own), runs through a revision directory. A subPath names its mount point there, not a revision
+  directory, and does not count. On a node-disk volume a mapping under another path (a chrooted
+  holder) is not matched.
 - **Unreadable is not empty.** A descriptor table or descriptor link of a container process that
   cannot be read, for any reason other than the process having exited, is an error, so the scan
   ends `INCONCLUSIVE` unless it found a held revision. A process whose namespace link or `stat`

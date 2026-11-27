@@ -68,7 +68,7 @@ Verdicts are named after what was observed:
 | `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open. | 0 |
 | `NO_OLD_REVISION_HELD` | No process holds a deleted revision open. It does not show that the current one was read. | 0 |
 | `NOT_OPENED_WITHIN_WINDOW` | The observer was armed before the rotation, lost no events, and saw no open of the current revision in the window. | 1 |
-| `NOT_UPDATABLE` | The file can never change in place: a `subPath` mount or an immutable Secret or ConfigMap. | 0, API |
+| `NOT_UPDATABLE` | The value can never change in the running container: a `subPath` mount, an immutable Secret or ConfigMap, or a key the container takes only as an environment variable. | 0, API |
 | `NO_CHANGE` | The rotation did not change the watched key's content. | 1 |
 | `INCONCLUSIVE` | Something could not be observed: lost events, a read error, a PID or mount that cannot be read, a rotation before the observer was armed, a restarted container. | any |
 | `UNSUPPORTED` | The kernel or node cannot run the requested layer. | any |
@@ -97,8 +97,9 @@ namespace (including processes exec'd into the container) and every descendant o
 one that moved to a mount namespace of its own. It keeps the descriptors whose link ends in
 ` (deleted)` and whose file was opened through a mount of the volume (`mnt_id` in
 `/proc/<pid>/fdinfo`), whatever path the holder names it by, so a chrooted holder is found and
-another volume on the same disk is not mistaken for this one. A deleted revision held open is
-direct evidence of a stale reader.
+another volume on the same disk is not mistaken for this one. It also reads `/proc/<pid>/maps`, so
+a process that mapped the old revision with `mmap` and closed the descriptor is found. A deleted
+revision held open or mapped is direct evidence of a stale reader.
 
 A process that cannot be read is left out only if it cannot be the container's: it does not
 descend from the init and its cgroups (readable without ptrace access) are outside the container's.
@@ -204,7 +205,10 @@ kubestale needs the container's init process and the path the volume is mounted 
   The pod's UID must equal the one the CRI reports, so a pod recreated under the same name is
   refused. Every volume that projects the object is found (a `secret` or `configMap` volume, or a
   source of a `projected` one), `items` mappings are followed, and the object's `immutable` flag
-  is read. An immutable object is `NOT_UPDATABLE`.
+  is read. An immutable object is `NOT_UPDATABLE`. A key the container takes only from its
+  environment (`env` `valueFrom`, or `envFrom` of the object) is `NOT_UPDATABLE` too: the kubelet
+  sets the environment at start and never updates it. When the key is in a volume and also in the
+  environment, the volume is checked and the report lists the variables (`env_vars`).
 - **By path.** `--mount <path>` names the volume directly and needs no API access.
 - **Without a CRI.** `--pid` takes the container's init process as the node numbers it
   (`crictl inspect`, `info.pid`). It must be the init, not any process in the container: opens

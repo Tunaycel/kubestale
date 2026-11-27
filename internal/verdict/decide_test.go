@@ -19,6 +19,9 @@ func TestDecide(t *testing.T) {
 	}{
 		{"subPath wins over everything", with(func(e *kubestale.Evidence) { e.SubPath = true; e.Opens = opens }), kubestale.NotUpdatable},
 		{"immutable", kubestale.Evidence{Immutable: true}, kubestale.NotUpdatable},
+		{"environment only", kubestale.Evidence{EnvOnly: true, EnvVars: []string{"DB_PASS"}}, kubestale.NotUpdatable},
+		{"environment beside a volume", kubestale.Evidence{EnvVars: []string{"DB_PASS"}, HeldOld: held}, kubestale.HoldsOldRevision},
+		{"mapped old revision", kubestale.Evidence{HeldOld: []kubestale.HeldFile{{PID: 10, FD: -1, Mapped: true, Path: "/etc/s/x (deleted)"}}}, kubestale.HoldsOldRevision},
 		{"restart is never negative", with(func(e *kubestale.Evidence) { e.ContainerRestarted = true }), kubestale.Inconclusive},
 		{"open seen", with(func(e *kubestale.Evidence) { e.Opens = opens }), kubestale.OpenedNewRevision},
 		{"open stands despite errors", with(func(e *kubestale.Evidence) { e.Opens = opens; e.Errors = []string{"x"} }), kubestale.OpenedNewRevision},

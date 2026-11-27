@@ -92,8 +92,13 @@ func runScan(args []string) int {
 		rep.Verdict, rep.Reason = verdict.Decide(rep.Evidence)
 		return report(rep)
 	}
+	if rep, ok := t.notUpdatable(); ok {
+		rep.Verdict, rep.Reason = verdict.Decide(rep.Evidence)
+		return report(rep)
+	}
 	rep := stale.Scan(t.Target, stale.Options{})
 	applyImmutability(t, &rep.Evidence)
+	applyEnv(t, &rep.Evidence)
 	rep.Verdict, rep.Reason = verdict.Decide(rep.Evidence)
 	return report(rep)
 }
@@ -124,6 +129,12 @@ func runCheck(args []string) int {
 		rep.Verdict, rep.Reason = verdict.Decide(rep.Evidence)
 		return report(rep)
 	}
+	if rep, ok := t.notUpdatable(); ok {
+		// The kubelet never updates the environment; there is no rotation
+		// to wait for.
+		rep.Verdict, rep.Reason = verdict.Decide(rep.Evidence)
+		return report(rep)
+	}
 	if t.immutability == resolve.Immutable {
 		// The kubelet never updates it; there is no rotation to wait for.
 		rep := kubestale.Report{Target: t.Target, Evidence: kubestale.Evidence{Immutable: true}}
@@ -135,6 +146,7 @@ func runCheck(args []string) int {
 	}
 	rep := check.Check(ctx, t.Target, check.Options{Wait: *wait, Window: *window, Armed: armed})
 	applyImmutability(t, &rep.Evidence)
+	applyEnv(t, &rep.Evidence)
 	if t.cri != nil {
 		restarted(context.Background(), t, &tf, &rep.Evidence)
 	}
