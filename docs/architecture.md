@@ -1,7 +1,5 @@
 # kubestale architecture
 
-> Working name. The project will be renamed before its first public release.
-
 ## 1. Problem
 
 Kubernetes reports a Secret or ConfigMap update as done once the kubelet has written the new

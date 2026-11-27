@@ -1,6 +1,6 @@
 # kubestale
 
-> Working name. Status: pre-alpha. Releases start with v0.2.0.
+> Status: pre-alpha. Releases start with v0.2.0.
 
 **Did the container pick up the rotated Secret?** Kubernetes reports a Secret or ConfigMap update
 as done once the kubelet has written the new files. kubestale looks at the processes in the
