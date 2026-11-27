@@ -1,6 +1,7 @@
 package procfs
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -19,10 +20,6 @@ type FS interface {
 	ReadDir(name string) ([]string, error)
 	Readlink(name string) (string, error)
 	ReadFile(name string) ([]byte, error)
-	// Dev returns the device, as mountinfo prints it ("major:minor"), of the
-	// file name refers to, following a /proc/<pid>/fd/<n> link to the open
-	// file itself.
-	Dev(name string) (string, error)
 }
 
 // OS reads the real filesystem.
@@ -48,7 +45,6 @@ const deletedSuffix = " (deleted)"
 
 // gone reports whether err means the process or descriptor no longer exists:
 // it exited, or the descriptor was closed, between the listing and the read.
-// A zombie's namespace links also read as gone.
 func gone(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
 }
@@ -79,17 +75,18 @@ func Namespace(fsys FS, procRoot string, pid int, kind string) (uint64, error) {
 	return strconv.ParseUint(in, 10, 64)
 }
 
-// ParentPID returns field 4 of /proc/<pid>/stat, the parent's PID.
-func ParentPID(stat []byte) (int, error) {
+// StatState returns fields 3 (state) and 4 (parent PID) of /proc/<pid>/stat.
+func StatState(stat []byte) (state byte, ppid int, err error) {
 	i := bytes.LastIndexByte(stat, ')') // comm may contain spaces and ')'
 	if i < 0 {
-		return 0, fmt.Errorf("stat: no comm field")
+		return 0, 0, fmt.Errorf("stat: no comm field")
 	}
 	f := bytes.Fields(stat[i+1:]) // f[0] is field 3 (state)
-	if len(f) < 2 {
-		return 0, fmt.Errorf("stat: no ppid field")
+	if len(f) < 2 || len(f[0]) != 1 {
+		return 0, 0, fmt.Errorf("stat: no state and ppid fields")
 	}
-	return strconv.Atoi(string(f[1]))
+	ppid, err = strconv.Atoi(string(f[1]))
+	return f[0][0], ppid, err
 }
 
 // ContainerProcesses lists the processes that belong to the container whose
@@ -102,10 +99,14 @@ func ParentPID(stat []byte) (int, error) {
 // namespace or parent cannot be read for any other reason is skipped only
 // when it cannot be the container's: it does not descend from the init and
 // its cgroups (/proc/<pid>/cgroup, readable without ptrace access) are
-// outside the init's. Otherwise it might hold the file, so the returned error
-// names it; the PIDs that could be read are still returned. This keeps a
-// scanner that may not read the node's other processes (an LSM profile that
+// outside the container's. Otherwise it might hold the file, so the returned
+// error names it; the PIDs that could be read are still returned. This keeps
+// a scanner that may not read the node's other processes (an LSM profile that
 // confines ptrace to its peers) from failing on them.
+//
+// A thread-group leader that exited while its other threads still run reads
+// as a zombie whose namespace is gone; it is treated as unreadable, since its
+// threads may hold the file.
 func ContainerProcesses(fsys FS, procRoot string, initPID int, ns uint64) ([]int, error) {
 	names, err := fsys.ReadDir(procRoot)
 	if err != nil {
@@ -126,10 +127,11 @@ func ContainerProcesses(fsys FS, procRoot string, initPID int, ns uint64) ([]int
 			continue
 		}
 		p := proc{pid: pid}
+		var state byte
 		stat, err := fsys.ReadFile(filepath.Join(procRoot, n, "stat"))
 		if err == nil {
 			var ppid int
-			if ppid, err = ParentPID(stat); err == nil {
+			if state, ppid, err = StatState(stat); err == nil {
 				parent[pid] = ppid
 			}
 		}
@@ -144,19 +146,24 @@ func ContainerProcesses(fsys FS, procRoot string, initPID int, ns uint64) ([]int
 		case err == nil:
 			p.nsKnown, p.inNS = true, got == ns
 		case gone(err):
-			continue
+			if state != 'Z' || !liveThreads(fsys, procRoot, n) {
+				continue
+			}
+			p.nsErr = errors.New("thread-group leader exited while other threads still run")
 		default:
 			p.nsErr = err
 		}
 		procs = append(procs, p)
 	}
 
-	initCG := cgroups(fsys, procRoot, initPID)
+	initCG := containerCgroups(fsys, procRoot, initPID, parent)
 	var pids []int
 	var unread []string
+	sawInit := false
 	for _, p := range procs {
 		if p.nsKnown && (p.inNS || (p.parentErr == nil && descends(parent, p.pid, initPID))) {
 			pids = append(pids, p.pid)
+			sawInit = sawInit || p.pid == initPID
 			continue
 		}
 		if p.nsKnown && p.parentErr == nil {
@@ -172,10 +179,28 @@ func ContainerProcesses(fsys FS, procRoot string, initPID int, ns uint64) ([]int
 			unread = append(unread, fmt.Sprintf("pid %d: %v", p.pid, err))
 		}
 	}
+	if !sawInit {
+		unread = append([]string{fmt.Sprintf("pid %d: the init process is not in the listing; it exited or was replaced", initPID)}, unread...)
+	}
 	if len(unread) > 0 {
 		return pids, fmt.Errorf("%d process(es) that may belong to the container could not be read (first: %s)", len(unread), unread[0])
 	}
 	return pids, nil
+}
+
+// liveThreads reports whether /proc/<pid>/task lists a thread other than the
+// leader, or cannot be read (so that may be the case).
+func liveThreads(fsys FS, procRoot, pid string) bool {
+	tasks, err := fsys.ReadDir(filepath.Join(procRoot, pid, "task"))
+	if err != nil {
+		return !gone(err)
+	}
+	for _, t := range tasks {
+		if t != pid {
+			return true
+		}
+	}
+	return false
 }
 
 // cgroups returns pid's cgroup paths keyed by hierarchy ("0:" for v2,
@@ -201,20 +226,50 @@ func cgroups(fsys FS, procRoot string, pid int) map[string]string {
 	return out
 }
 
+// containerCgroups returns the container's cgroup in each hierarchy where the
+// init's cgroup tells the container apart: the init's path, without a
+// trailing /init.scope (a systemd init puts itself there, while processes
+// exec'd into the container stay in the container's cgroup). A hierarchy in
+// which the init sits where its parent (the runtime's shim) sits, or at the
+// root, does not tell the container apart and is left out. It returns nil
+// when nothing is known, which inCgroups treats as "may be inside".
+func containerCgroups(fsys FS, procRoot string, initPID int, parent map[int]int) map[string]string {
+	cg := cgroups(fsys, procRoot, initPID)
+	if cg == nil {
+		return nil
+	}
+	var shim map[string]string
+	if pp, ok := parent[initPID]; ok && pp > 0 {
+		shim = cgroups(fsys, procRoot, pp)
+	}
+	out := map[string]string{}
+	for k, p := range cg {
+		p = strings.TrimSuffix(p, "/init.scope")
+		if p == "" || p == "/" || (shim != nil && shim[k] == cg[k]) {
+			continue
+		}
+		out[k] = p
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // inCgroups reports whether a process with cgroups cg might be in the
-// container whose init has cgroups initCG: in some hierarchy both share, its
-// path is the init's or below it. Unknown cgroups on either side count as
-// inside, so an unreadable process is never ruled out on missing data.
-func inCgroups(cg, initCG map[string]string) bool {
-	if cg == nil || initCG == nil {
+// container whose cgroups are containerCG: in some hierarchy both share, its
+// path is the container's or below it. Unknown cgroups on either side count
+// as inside, so an unreadable process is never ruled out on missing data.
+func inCgroups(cg, containerCG map[string]string) bool {
+	if cg == nil || containerCG == nil {
 		return true
 	}
-	for k, ip := range initCG {
+	for k, cp := range containerCG {
 		p, ok := cg[k]
 		if !ok {
 			continue
 		}
-		if p == ip || ip == "/" || strings.HasPrefix(p, strings.TrimSuffix(ip, "/")+"/") {
+		if p == cp || strings.HasPrefix(p, cp+"/") {
 			return true
 		}
 	}
@@ -236,20 +291,25 @@ func descends(parent map[int]int, pid, initPID int) bool {
 	return false
 }
 
-// HeldDeleted returns the descriptors of pid that point at a deleted file of
-// the volume mounted at mountPath on device dev ("major:minor").
+// HeldDeleted returns the descriptors of pid that hold a deleted file of the
+// volume mount target, one of the init's mounts in initMounts.
 //
-// A descriptor counts when its link ends in " (deleted)" and either names a
-// path under mountPath, or names a path through a kubelet revision directory
-// (..<timestamp>) and the open file is on dev. The second form finds a
-// revision held by a process whose paths differ from the init's: one that
-// chrooted, or moved to a mount namespace of its own.
+// A descriptor counts when its link ends in " (deleted)" and the mount it was
+// opened through (mnt_id in /proc/<pid>/fdinfo/<fd>, looked up in the
+// holder's mountinfo, then the init's) is on target's device with a root at
+// or below target's root. That ties the file to the volume however the holder
+// names it: chrooted, or in a mount namespace of its own. Another volume on
+// the same node disk has another root, so its revisions do not count. A
+// deleted file whose mount is in neither table (memfd, a pipe) is not the
+// volume's.
 //
 // A process that exited, or a descriptor closed, between the listing and the
-// read returns no error. Any other read error is returned, because a
-// descriptor we could not read is not one that holds nothing.
-func HeldDeleted(fsys FS, procRoot string, pid int, mountPath, dev string) ([]kubestale.HeldFile, error) {
-	dir := filepath.Join(procRoot, strconv.Itoa(pid), "fd")
+// read is skipped. Any other read error is returned, joined with the rest,
+// after every descriptor has been read: a descriptor we could not read is not
+// one that holds nothing.
+func HeldDeleted(fsys FS, procRoot string, pid int, target Mount, initMounts []Mount) ([]kubestale.HeldFile, error) {
+	base := filepath.Join(procRoot, strconv.Itoa(pid))
+	dir := filepath.Join(base, "fd")
 	fds, err := fsys.ReadDir(dir)
 	if err != nil {
 		if gone(err) {
@@ -257,53 +317,99 @@ func HeldDeleted(fsys FS, procRoot string, pid int, mountPath, dev string) ([]ku
 		}
 		return nil, fmt.Errorf("read %s: %w", dir, err)
 	}
-	mountPath = strings.TrimSuffix(mountPath, "/")
-	var out []kubestale.HeldFile
+	var (
+		out    []kubestale.HeldFile
+		errs   []error
+		mounts map[int]Mount // the holder's, read on first need
+	)
 	for _, name := range fds {
 		fd, err := strconv.Atoi(name)
 		if err != nil {
 			continue
 		}
 		link := filepath.Join(dir, name)
-		target, err := fsys.Readlink(link)
+		l, err := fsys.Readlink(link)
 		if err != nil {
-			if gone(err) {
-				continue // closed since the listing
+			if !gone(err) {
+				errs = append(errs, fmt.Errorf("read %s: %w", link, err))
 			}
-			return out, fmt.Errorf("read %s: %w", link, err)
-		}
-		path, deleted := strings.CutSuffix(target, deletedSuffix)
-		if !deleted {
 			continue
 		}
-		if strings.HasPrefix(path, mountPath+"/") {
-			out = append(out, kubestale.HeldFile{PID: pid, FD: fd, Path: target})
+		if !strings.HasSuffix(l, deletedSuffix) {
 			continue
 		}
-		if dev == "" || !throughRevision(path) {
-			continue
-		}
-		got, err := fsys.Dev(link)
+		info := filepath.Join(base, "fdinfo", name)
+		raw, err := fsys.ReadFile(info)
 		if err != nil {
-			if gone(err) {
-				continue
+			if !gone(err) {
+				errs = append(errs, fmt.Errorf("read %s: %w", info, err))
 			}
-			return out, fmt.Errorf("stat %s: %w", link, err)
+			continue
 		}
-		if got == dev {
-			out = append(out, kubestale.HeldFile{PID: pid, FD: fd, Path: target})
+		id, err := mountID(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", info, err))
+			continue
 		}
+		if mounts == nil {
+			mounts, err = mountTable(fsys, base)
+			if err != nil {
+				if gone(err) {
+					return out, errors.Join(errs...)
+				}
+				errs = append(errs, err)
+				mounts = map[int]Mount{}
+			}
+			for _, m := range initMounts {
+				if _, ok := mounts[m.ID]; !ok {
+					mounts[m.ID] = m
+				}
+			}
+		}
+		m, ok := mounts[id]
+		if ok && sameVolume(m, target) {
+			out = append(out, kubestale.HeldFile{PID: pid, FD: fd, Path: l})
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+// mountID returns the mnt_id line of an fdinfo file.
+func mountID(fdinfo []byte) (int, error) {
+	sc := bufio.NewScanner(bytes.NewReader(fdinfo))
+	for sc.Scan() {
+		if v, ok := strings.CutPrefix(sc.Text(), "mnt_id:"); ok {
+			return strconv.Atoi(strings.TrimSpace(v))
+		}
+	}
+	return 0, errors.New("no mnt_id")
+}
+
+// mountTable reads <base>/mountinfo, keyed by mount ID.
+func mountTable(fsys FS, base string) (map[int]Mount, error) {
+	raw, err := fsys.ReadFile(filepath.Join(base, "mountinfo"))
+	if err != nil {
+		return nil, err
+	}
+	ms, err := ParseMountinfo(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", filepath.Join(base, "mountinfo"), err)
+	}
+	out := make(map[int]Mount, len(ms))
+	for _, m := range ms {
+		out[m.ID] = m
 	}
 	return out, nil
 }
 
-// throughRevision reports whether path runs through a kubelet revision
-// directory (..<timestamp>).
-func throughRevision(path string) bool {
-	for _, seg := range strings.Split(path, "/") {
-		if revisionDir.MatchString(seg) {
-			return true
-		}
+// sameVolume reports whether mount m shows the volume target shows: the same
+// device, with a root at or below target's root. A subPath of the volume
+// (root inside a revision directory) counts.
+func sameVolume(m, target Mount) bool {
+	if m.Major != target.Major || m.Minor != target.Minor {
+		return false
 	}
-	return false
+	root := strings.TrimSuffix(m.Root, deletedRoot)
+	troot := strings.TrimSuffix(target.Root, deletedRoot)
+	return within(root, troot)
 }

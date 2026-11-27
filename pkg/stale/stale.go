@@ -74,7 +74,7 @@ func Scan(target kubestale.Target, opt Options) kubestale.Report {
 		ev.Errors = append(ev.Errors, err.Error())
 	}
 	for _, pid := range pids {
-		held, err := procfs.HeldDeleted(opt.FS, opt.ProcRoot, pid, m.MountPoint, m.Device())
+		held, err := procfs.HeldDeleted(opt.FS, opt.ProcRoot, pid, m, mounts)
 		ev.HeldOld = append(ev.HeldOld, held...)
 		if err != nil {
 			ev.Errors = append(ev.Errors, err.Error())

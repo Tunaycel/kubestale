@@ -13,7 +13,6 @@ type fakeFS struct {
 	dirs  map[string][]string
 	links map[string]string
 	files map[string]string
-	devs  map[string]string
 	errs  map[string]error
 }
 
@@ -36,21 +35,35 @@ func (f fakeFS) Readlink(n string) (string, error) {
 	return "", fs.ErrNotExist
 }
 
+// ReadFile serves the files the scan reads. Unless a test sets one: every
+// process has a stat (parent 1) and the init's mountinfo, and a descriptor's
+// fdinfo names mount 2 (the Secret) when its link is under /etc/secret, else
+// mount 1 (the root filesystem).
 func (f fakeFS) ReadFile(n string) ([]byte, error) {
-	if s, ok := f.files[norm(n)]; ok {
+	n = norm(n)
+	if err := f.errs[n]; err != nil {
+		return nil, err
+	}
+	if s, ok := f.files[n]; ok {
 		return []byte(s), nil
 	}
-	if strings.HasSuffix(norm(n), "/stat") {
+	switch {
+	case strings.HasSuffix(n, "/stat"):
 		return []byte("1 (sh) S 1 1 1 0"), nil
+	case strings.HasSuffix(n, "/mountinfo"):
+		return []byte(mountinfo), nil
+	case strings.Contains(n, "/fdinfo/"):
+		l, ok := f.links[strings.Replace(n, "/fdinfo/", "/fd/", 1)]
+		if !ok {
+			return nil, fs.ErrNotExist
+		}
+		id := "1"
+		if strings.HasPrefix(l, "/etc/secret/") {
+			id = "2"
+		}
+		return []byte("pos:\t0\nmnt_id:\t" + id + "\n"), nil
 	}
 	return nil, fs.ErrNotExist
-}
-
-func (f fakeFS) Dev(n string) (string, error) {
-	if d, ok := f.devs[norm(n)]; ok {
-		return d, nil
-	}
-	return "", fs.ErrNotExist
 }
 
 const mountinfo = `1 0 0:180 / / rw - overlay overlay rw
@@ -63,7 +76,6 @@ func fixture() fakeFS {
 		dirs:  map[string][]string{"/proc": {"10", "11"}, "/proc/10/fd": {}},
 		links: map[string]string{"/proc/10/ns/mnt": "mnt:[7]", "/proc/11/ns/mnt": "mnt:[8]"},
 		files: map[string]string{},
-		devs:  map[string]string{},
 		errs:  map[string]error{},
 	}
 }
@@ -148,19 +160,22 @@ func TestScanFollowsChildInOwnMountNS(t *testing.T) {
 }
 
 // N4: a chrooted process names the revision under a path outside the mount
-// path; the file's device ties it to the volume.
+// path; the mount it was opened through ties it to the volume.
 func TestScanChrootedHolder(t *testing.T) {
 	f := fixture()
-	f.dirs["/proc/10/fd"] = []string{"3"}
-	f.links["/proc/10/fd/3"] = "/jail/etc/secret/..2026_11_14_10_00_00.1/db (deleted)"
-	f.devs["/proc/10/fd/3"] = "0:69"
+	f.dirs["/proc"] = append(f.dirs["/proc"], "12")
+	f.links["/proc/12/ns/mnt"] = "mnt:[7]"
+	f.dirs["/proc/12/fd"] = []string{"3"}
+	f.links["/proc/12/fd/3"] = "/jail/etc/secret/..2026_11_14_10_00_00.1/db (deleted)"
+	f.files["/proc/12/fdinfo/3"] = "mnt_id:\t2\n"
+	f.files["/proc/12/mountinfo"] = "2 1 0:69 / /secret ro - tmpfs tmpfs rw\n5 1 0:70 / /other ro - tmpfs tmpfs rw\n"
 	rep := run(f, "/etc/secret")
 	if rep.Verdict != kubestale.HoldsOldRevision {
 		t.Fatalf("verdict %s (%s), want %s", rep.Verdict, rep.Reason, kubestale.HoldsOldRevision)
 	}
-	f.devs["/proc/10/fd/3"] = "0:70" // another volume's revision
+	f.files["/proc/12/fdinfo/3"] = "mnt_id:\t5\n" // another volume's revision
 	if rep := run(f, "/etc/secret"); rep.Verdict != kubestale.NoOldRevisionHeld {
-		t.Fatalf("other device: verdict %s (%s), want %s", rep.Verdict, rep.Reason, kubestale.NoOldRevisionHeld)
+		t.Fatalf("other volume: verdict %s (%s), want %s", rep.Verdict, rep.Reason, kubestale.NoOldRevisionHeld)
 	}
 }
 

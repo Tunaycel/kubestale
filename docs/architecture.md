@@ -62,19 +62,27 @@ works after the fact, so a rotation that happened before the tool started is sti
 - **Which processes.** Those in the init's mount namespace (the init's descendants and processes
   exec'd into the container), and every descendant of the init by `/proc/<pid>/stat`'s parent PID,
   so a child that moved to a mount namespace of its own (`unshare -m`) is still scanned.
-- **Which descriptors.** The link ends in ` (deleted)` and either lies under the volume's mount
-  path, or runs through a kubelet revision directory (`..<timestamp>`) and the open file's device
-  (`stat` through the fd link) is the volume's. The second form finds a holder whose paths differ
-  from the init's mountinfo: a chrooted process, whose descriptors the kernel names from the mount
-  namespace's root while its mountinfo is relative to the chroot. The revision-directory condition
-  keeps other deleted files on a shared node disk (a ConfigMap's filesystem) from matching.
+- **Which descriptors.** The link ends in ` (deleted)`, and the mount the file was opened through
+  (`mnt_id` in `/proc/<pid>/fdinfo/<fd>`, looked up in the holder's mountinfo, then the init's) is
+  on the volume's device with a root at or below the volume mount's root. The path in the link is
+  not used: a chrooted holder's descriptors are named from the mount namespace's root while its
+  mountinfo is relative to the chroot, and a holder in a mount namespace of its own may see the
+  volume elsewhere. Two ConfigMaps on the node's disk share a device but have different roots, so
+  one's revisions never count for the other; a deleted file on a mount in neither table (a memfd)
+  is not the volume's.
 - **Unreadable is not empty.** A descriptor table or descriptor link of a container process that
   cannot be read, for any reason other than the process having exited, is an error, so the scan
   ends `INCONCLUSIVE` unless it found a held revision. A process whose namespace link or `stat`
   cannot be read is an error too, unless it cannot be the container's: it does not descend from
   the init and its `/proc/<pid>/cgroup` paths, which need no ptrace access, are outside the
-  init's. That keeps a scanner whose LSM profile confines ptrace to its peers from failing on the
-  node's other processes; this case was not measured on an AppArmor node.
+  container's cgroups. The container's cgroup is the init's, without a trailing `/init.scope`, in
+  each hierarchy where it differs from the init's parent (the runtime's shim) and from `/`; a
+  hierarchy inherited from the runtime does not tell containers apart and is ignored. Unknown
+  cgroups count as inside. That keeps a scanner whose LSM profile confines ptrace to its peers
+  from failing on the node's other processes; this case was not measured on an AppArmor node.
+- **Exited leaders.** A thread-group leader that exited while its other threads run reads as a
+  zombie without namespaces; it is treated as unreadable, since its threads may hold the file. A
+  listing that no longer contains the init is an error.
 
 ### Layer 1: eBPF open tracing
 
@@ -280,6 +288,11 @@ Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [d
 
 ## 7. Known limits
 
+- Layer 0 finds a container's processes by mount namespace and by parent PID. A process that
+  moved to a mount namespace of its own and was then reparented away from the init (to `pause`
+  with `shareProcessNamespace`, or to a subreaper) is not found; neither is a thread with its own
+  descriptor table or mount namespace whose leader is alive. The process list is read once, so a
+  PID reused during the listing can be misread.
 - An app that opens the new file and rejects its content is `OPENED_NEW_REVISION`.
 - With `shareProcessNamespace: true` the pod's PID 1 is `pause`; the init PID must come from the
   CRI, never from "PID 1 of the namespace".
