@@ -9,8 +9,20 @@ import (
 	"github.com/Tunaycel/kubestale/pkg/kubestale"
 )
 
-// Decide returns the verdict and its reason for the given evidence.
+// Decide returns the verdict and its reason for the given evidence. When the
+// key also reaches the container as environment variables next to the volume
+// that was checked, the reason says so: those never update, whatever the
+// volume's verdict.
 func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
+	v, r := decide(e)
+	if len(e.EnvVars) > 0 && !e.EnvOnly {
+		r += "; the key also reaches the container as environment variable(s) " + strings.Join(e.EnvVars, ", ") +
+			", which never update in a running container"
+	}
+	return v, r
+}
+
+func decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	if e.SubPath {
 		if e.PinnedRevisionDeleted {
 			return kubestale.NotUpdatable, fmt.Sprintf("the file is a subPath mount pinned to revision %s, which a later rotation deleted; the container reads stale content", e.PinnedRevision)
@@ -35,7 +47,7 @@ func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	if len(e.Opens) > 0 {
 		r := fmt.Sprintf("%s (pid %d) opened the current revision", e.Opens[0].Comm, e.Opens[0].PID)
 		if len(e.HeldOld) > 0 {
-			r += fmt.Sprintf("; %d descriptor(s) still hold a deleted revision", len(e.HeldOld))
+			r += fmt.Sprintf("; %d deleted revision(s) still held open or mapped", len(e.HeldOld))
 		}
 		return kubestale.OpenedNewRevision, r
 	}

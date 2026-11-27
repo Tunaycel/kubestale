@@ -138,6 +138,7 @@ func runCheck(args []string) int {
 	if t.immutability == resolve.Immutable {
 		// The kubelet never updates it; there is no rotation to wait for.
 		rep := kubestale.Report{Target: t.Target, Evidence: kubestale.Evidence{Immutable: true}}
+		applyEnv(t, &rep.Evidence)
 		rep.Verdict, rep.Reason = verdict.Decide(rep.Evidence)
 		return report(rep)
 	}

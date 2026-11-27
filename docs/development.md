@@ -127,7 +127,8 @@ kubestale reading no cgroup data; no run used a cgroup v1 host.
 
 **End-to-end suite** (`make e2e`): 28 of 28 scenarios pass locally. E13–E17 and E24–E28 are Layer 1
 checks, armed before the rotation with a 20 s window. E13–E24 find their container through the
-CRI; E13, E17 and E19–E24 name the volume by Secret or ConfigMap, read from the pod spec.
+CRI; E13, E17, E19–E24, E29 and E30 name the volume (or, for E29 and E30, the environment variable)
+by Secret or ConfigMap, read from the pod spec.
 
 | ID | Scenario | Verdict | Exit |
 |---|---|---|---|

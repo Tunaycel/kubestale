@@ -390,12 +390,12 @@ func HeldDeleted(fsys FS, procRoot string, pid int, target Mount, initMounts []M
 // old content.
 //
 // maps gives the file's device and path, not the mount. A mapping counts when
-// its path ends in " (deleted)", it is on target's device, and either its
-// path lies under mountPath or the volume is a tmpfs or ramfs of its own and
-// the path runs through a revision directory (a chrooted holder names it
-// otherwise). A subPath of the volume names its mount point, not a revision
-// directory, and does not count. On a node-disk volume (ConfigMap) a mapping
-// under another path is not matched, since other volumes share that device.
+// its path ends in " (deleted)", it is on target's device, its path runs
+// through a revision directory, and either lies under mountPath or the volume
+// is a tmpfs or ramfs of its own (a chrooted holder names it otherwise). A
+// subPath of the volume names its mount point, not a revision directory, and
+// does not count. On a node-disk volume (ConfigMap) a mapping under another
+// path is not matched, since other volumes share that device.
 func HeldMapped(fsys FS, procRoot string, pid int, target Mount, mountPath string) ([]kubestale.HeldFile, error) {
 	name := filepath.Join(procRoot, strconv.Itoa(pid), "maps")
 	raw, err := fsys.ReadFile(name)
@@ -424,7 +424,11 @@ func HeldMapped(fsys FS, procRoot string, pid int, target Mount, mountPath strin
 		if !deleted || seen[path] {
 			continue
 		}
-		if strings.HasPrefix(p, mountPath+"/") || (ownFS && throughRevision(p)) {
+		p = strings.ReplaceAll(p, `\012`, "\n") // maps escapes only the newline
+		// The kernel names the file it resolved, so a revision of the volume
+		// always runs through its ..<timestamp> directory; a file of a mount
+		// nested under the volume, or a subPath (its mount point), does not.
+		if throughRevision(p) && (strings.HasPrefix(p, mountPath+"/") || ownFS) {
 			seen[path] = true
 			out = append(out, kubestale.HeldFile{PID: pid, FD: -1, Mapped: true, Path: path})
 		}

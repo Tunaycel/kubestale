@@ -65,7 +65,7 @@ Verdicts are named after what was observed:
 | Verdict | Meaning | Layer |
 |---|---|---|
 | `OPENED_NEW_REVISION` | A process of the target container (not an exec'd one) opened the current revision for reading. | 1 |
-| `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open. | 0 |
+| `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open, or maps it into memory. | 0 |
 | `NO_OLD_REVISION_HELD` | No process holds a deleted revision open. It does not show that the current one was read. | 0 |
 | `NOT_OPENED_WITHIN_WINDOW` | The observer was armed before the rotation, lost no events, and saw no open of the current revision in the window. | 1 |
 | `NOT_UPDATABLE` | The value can never change in the running container: a `subPath` mount, an immutable Secret or ConfigMap, or a key the container takes only as an environment variable. | 0, API |
@@ -208,7 +208,8 @@ kubestale needs the container's init process and the path the volume is mounted 
   is read. An immutable object is `NOT_UPDATABLE`. A key the container takes only from its
   environment (`env` `valueFrom`, or `envFrom` of the object) is `NOT_UPDATABLE` too: the kubelet
   sets the environment at start and never updates it. When the key is in a volume and also in the
-  environment, the volume is checked and the report lists the variables (`env_vars`).
+  environment, the volume is checked, the report lists the variables (`env_vars`) and its reason
+  says they never update: an exit code of 0 then covers the volume, not the environment.
 - **By path.** `--mount <path>` names the volume directly and needs no API access.
 - **Without a CRI.** `--pid` takes the container's init process as the node numbers it
   (`crictl inspect`, `info.pid`). It must be the init, not any process in the container: opens

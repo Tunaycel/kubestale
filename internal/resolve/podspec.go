@@ -44,14 +44,21 @@ type Location struct {
 var ErrNotProjected = errors.New("not projected by a volume of the container")
 
 // EnvUses returns the container's environment variables that take key of src
-// (any key when key is empty): "NAME" for an env entry whose valueFrom names
-// it, and "envFrom <prefix>*" for an envFrom of the whole source. The kubelet
-// resolves both when the container starts and never updates them.
+// (any key when key is empty): the name of an env entry whose valueFrom names
+// it, and for an envFrom of the whole source the prefixed key, or
+// "envFrom <prefix>*" without a key. An explicit env entry of the same name
+// overrides envFrom, as in the kubelet. The kubelet resolves both when the
+// container starts and never updates them. Whether the key exists in the
+// object is not checked.
 func EnvUses(pod *corev1.Pod, container string, src Source, key string) []string {
 	var out []string
 	for _, c := range pod.Spec.Containers {
 		if c.Name != container {
 			continue
+		}
+		explicit := map[string]bool{}
+		for _, e := range c.Env {
+			explicit[e.Name] = true
 		}
 		for _, e := range c.Env {
 			if e.ValueFrom == nil {
@@ -66,7 +73,12 @@ func EnvUses(pod *corev1.Pod, container string, src Source, key string) []string
 		for _, e := range c.EnvFrom {
 			if (e.SecretRef != nil && src.Kind == SecretSource && e.SecretRef.Name == src.Name) ||
 				(e.ConfigMapRef != nil && src.Kind == ConfigMapSource && e.ConfigMapRef.Name == src.Name) {
-				out = append(out, "envFrom "+e.Prefix+"*")
+				switch {
+				case key == "":
+					out = append(out, "envFrom "+e.Prefix+"*")
+				case !explicit[e.Prefix+key]:
+					out = append(out, e.Prefix+key)
+				}
 			}
 		}
 	}

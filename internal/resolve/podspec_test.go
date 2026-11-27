@@ -123,6 +123,7 @@ func envPod() *corev1.Pod {
 			{Name: "MODE", ValueFrom: &corev1.EnvVarSource{ConfigMapKeyRef: &corev1.ConfigMapKeySelector{
 				LocalObjectReference: corev1.LocalObjectReference{Name: "app-secret"}, Key: "password"}}},
 			{Name: "PLAIN", Value: "x"},
+			{Name: "CFG_MODE", Value: "fixed"},
 		},
 		EnvFrom: []corev1.EnvFromSource{
 			{Prefix: "CFG_", ConfigMapRef: &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "app-config"}}},
@@ -146,7 +147,9 @@ func TestEnvUses(t *testing.T) {
 		{"secretKeyRef for the key", appSecret, "password", "DB_PASS"},
 		{"any key of the Secret", appSecret, "", "DB_PASS,DB_USER"},
 		{"a key no env takes", appSecret, "token", ""},
-		{"envFrom takes every key", appConfig, "app.yaml", "envFrom CFG_*"},
+		{"envFrom names the prefixed key", appConfig, "app.yaml", "CFG_app.yaml"},
+		{"envFrom of any key", appConfig, "", "envFrom CFG_*"},
+		{"explicit env overrides envFrom", appConfig, "MODE", ""},
 		{"same name, other kind", Source{Kind: ConfigMapSource, Name: "app-secret"}, "password", "MODE"},
 	}
 	for _, c := range cases {

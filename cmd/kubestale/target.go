@@ -61,7 +61,9 @@ func (t *target) notUpdatable() (kubestale.Report, bool) {
 	if !t.envOnly {
 		return kubestale.Report{}, false
 	}
-	return kubestale.Report{Target: t.Target, Evidence: kubestale.Evidence{EnvVars: t.envVars, EnvOnly: true}}, true
+	rep := kubestale.Report{Target: t.Target, Evidence: kubestale.Evidence{EnvVars: t.envVars, EnvOnly: true}}
+	applyImmutability(t, &rep.Evidence)
+	return rep, true
 }
 
 // applyEnv records environment variables that take the key next to the
@@ -182,9 +184,14 @@ func (t *targetFlags) fromSpec(ctx context.Context, out *target, src resolve.Sou
 	out.envVars = resolve.EnvUses(pod, out.Container, src, t.key)
 	out.Source = src.String()
 	locs, err := resolve.Locate(pod, out.Container, src, t.key)
-	if errors.Is(err, resolve.ErrNotProjected) && len(out.envVars) > 0 && t.mount == "" {
+	if errors.Is(err, resolve.ErrNotProjected) && len(out.envVars) > 0 {
+		if t.mount != "" {
+			return fmt.Errorf("%w; it reaches the container as environment variable(s) %s: drop --mount",
+				err, strings.Join(out.envVars, ", "))
+		}
 		out.envOnly = true
-		return nil
+		out.immutability, err = api.Immutable(ctx, out.Namespace, src)
+		return err
 	}
 	if err != nil {
 		return err

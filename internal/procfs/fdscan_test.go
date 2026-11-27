@@ -527,3 +527,26 @@ func TestMapsDev(t *testing.T) {
 		t.Error("zz must not parse")
 	}
 }
+
+// The kernel pads the path column, escapes a newline as \012, and a file of
+// a mount nested under the volume names no revision directory.
+func TestHeldMappedKernelFormat(t *testing.T) {
+	f := procFixture()
+	f.files["/proc/42/maps"] = `7f00-7f01 r--s 00000000 00:45 12                         /etc/secret/..2026_11_14_10_00_00.1/a\012b (deleted)` + "\n" +
+		"7f01-7f02 r--s 00000000 00:45 13                         /etc/secret/cache/tmp (deleted)\n"
+	got, err := HeldMapped(f, "/proc", 42, mountByID(t, 2), "/etc/secret")
+	if err != nil || len(got) != 1 || !strings.Contains(got[0].Path, `a\012b`) {
+		t.Fatalf("got %+v, %v; want only the escaped revision", got, err)
+	}
+}
+
+// On a node-disk volume the path decides, so the escaped newline must match
+// the mount path mountinfo gives.
+func TestHeldMappedEscapedMountPath(t *testing.T) {
+	f := procFixture()
+	f.files["/proc/42/maps"] = `7f00-7f01 r--s 00000000 08:01 7 /etc/a\012b/..2026_11_14_10_00_00.1/k (deleted)` + "\n"
+	got, err := HeldMapped(f, "/proc", 42, mountByID(t, 3), "/etc/a\nb")
+	if err != nil || len(got) != 1 {
+		t.Fatalf("got %+v, %v; want the revision under the escaped path", got, err)
+	}
+}

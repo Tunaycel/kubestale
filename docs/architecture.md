@@ -30,7 +30,7 @@ Verdicts are named after what was observed, never after "adoption":
 | Verdict | Meaning |
 |---|---|
 | `OPENED_NEW_REVISION` | A process of the target container (excluding exec'd processes) opened the current revision for reading. |
-| `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open. |
+| `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open, or maps it into memory. |
 | `NO_OLD_REVISION_HELD` | Layer 0 only: no process holds a deleted revision open. It does not show that the current one was read. |
 | `NOT_OPENED_WITHIN_WINDOW` | The observer was armed before the rotation, lost no events, and saw no open of the current revision in the window. |
 | `NOT_UPDATABLE` | The value can never change in the running container: a `subPath` mount, an immutable Secret/ConfigMap, or a key the container takes only as an environment variable. |
@@ -297,6 +297,12 @@ Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [d
 
 ## 7. Known limits
 
+- Environment variables are read from the container's `env` and `envFrom` only: not from init or
+  sidecar containers, not through `$(VAR)` references, and without checking that the key exists in
+  the object or is a valid variable name.
+- A mapping on a node-disk volume is matched by path, so one made through a chroot is not found;
+  on an overlay mount, kernels may report the underlying file's device in `/proc/<pid>/maps`
+  (not measured).
 - Layer 0 finds a container's processes by mount namespace and by parent PID. A process that
   moved to a mount namespace of its own and was then reparented away from the init (to `pause`
   with `shareProcessNamespace`, or to a subreaper) is not found; neither is a thread with its own
