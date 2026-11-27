@@ -21,10 +21,15 @@ ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath \
 	-ldflags "-s -w -X main.version=${VERSION}" \
 	-o /out/kubestale ./cmd/kubestale
+# The notices are read-only files (0444) in a directory anyone can search.
+# COPY --chmod would give the directory the files' mode (0444) and leave it
+# unsearchable for a process without CAP_DAC_READ_SEARCH.
+RUN mkdir -p /out/licenses && cp LICENSE THIRD_PARTY_NOTICES /out/licenses/ \
+	&& chmod 0444 /out/licenses/*
 
 FROM ${RUNTIME_IMAGE}
 COPY --from=build /out/kubestale /kubestale
-COPY --chmod=0444 LICENSE THIRD_PARTY_NOTICES /licenses/
+COPY --from=build /out/licenses /licenses
 # No non-root USER, on purpose. kubestale needs CAP_SYS_PTRACE (and CAP_BPF,
 # CAP_PERFMON, CAP_SYS_ADMIN for check). Kubernetes adds capabilities to a
 # container's process only while it runs as UID 0: the switch to another UID

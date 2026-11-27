@@ -125,7 +125,7 @@ jobs:
             echo "Digest: \`$IMAGE@$DIGEST\`"
             echo
             echo "Binaries are static Linux builds; verify them with \`sha256sum -c SHA256SUMS\`."
-            echo "Layer 1 is verified on x86_64 kernels 5.10 to 7.0 and on the arm64 CI runner's kernel."
+            echo "Layer 1 is verified on x86_64 Linux 5.10, 5.15, 6.1, 6.6, 6.12 and 7.0, and on the arm64 CI runner's kernel."
             echo
             echo "Licensed under Apache-2.0; THIRD_PARTY_NOTICES lists the bundled third-party licenses."
           } > notes.md
