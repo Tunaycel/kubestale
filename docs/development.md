@@ -125,9 +125,10 @@ The first run found a real defect: on 5.4 the missing ring buffer failed the loa
 ring buffer and tracing programs first. Every image boots with cgroup v2, so matrix row 11 rests on
 kubestale reading no cgroup data; no run used a cgroup v1 host.
 
-**End-to-end suite** (`make e2e`): 28 of 28 scenarios pass locally. E13–E17 and E24–E28 are Layer 1
-checks, armed before the rotation with a 20 s window. E13–E24 find their container through the
-CRI; E13, E17, E19–E24, E29 and E30 name the volume (or, for E29 and E30, the environment variable)
+**End-to-end suite** (`make e2e`): E01–E28 passed 28 of 28 locally. E29 and E30 passed in a later
+local run whose Layer 1 checks could not start (the WSL host had run out of inotify instances); CI
+runs all 30. E13–E17 and E24–E28 are Layer 1 checks, armed before the rotation with a 20 s window.
+E13–E24, E29 and E30 find their container through the CRI; E13, E17, E19–E24, E29 and E30 name the volume (or, for E29 and E30, the environment variable)
 by Secret or ConfigMap, read from the pod spec.
 
 | ID | Scenario | Verdict | Exit |

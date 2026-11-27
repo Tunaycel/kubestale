@@ -64,6 +64,10 @@ func TestDecideNamesEnvironment(t *testing.T) {
 	if strings.Count(r, "DB_PASS") != 1 {
 		t.Fatalf("env-only reason %q names the variable more than once", r)
 	}
+	_, r = Decide(kubestale.Evidence{EnvVars: []string{"DB_PASS"}, EnvOnly: true, Immutable: true})
+	if !strings.Contains(r, "immutable") || strings.Count(r, "DB_PASS") != 1 {
+		t.Fatalf("immutable env-only reason %q must name both", r)
+	}
 }
 
 func TestDecideMappedReason(t *testing.T) {

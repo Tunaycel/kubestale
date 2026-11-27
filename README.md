@@ -66,7 +66,7 @@ Verdicts are named after what was observed:
 |---|---|---|
 | `OPENED_NEW_REVISION` | A process of the target container (not an exec'd one) opened the current revision for reading. | 1 |
 | `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open, or maps it into memory. | 0 |
-| `NO_OLD_REVISION_HELD` | No process holds a deleted revision open. It does not show that the current one was read. | 0 |
+| `NO_OLD_REVISION_HELD` | No process holds a deleted revision open or maps it. It does not show that the current one was read. | 0 |
 | `NOT_OPENED_WITHIN_WINDOW` | The observer was armed before the rotation, lost no events, and saw no open of the current revision in the window. | 1 |
 | `NOT_UPDATABLE` | The value can never change in the running container: a `subPath` mount, an immutable Secret or ConfigMap, or a key the container takes only as an environment variable. | 0, API |
 | `NO_CHANGE` | The rotation did not change the watched key's content. | 1 |

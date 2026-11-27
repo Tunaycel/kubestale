@@ -15,7 +15,9 @@ import (
 // volume's verdict.
 func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	v, r := decide(e)
-	if len(e.EnvVars) > 0 && !e.EnvOnly {
+	// An env-only reason already names the variables, unless an immutable
+	// object decided first.
+	if len(e.EnvVars) > 0 && (!e.EnvOnly || e.Immutable) {
 		r += "; the key also reaches the container as environment variable(s) " + strings.Join(e.EnvVars, ", ") +
 			", which never update in a running container"
 	}

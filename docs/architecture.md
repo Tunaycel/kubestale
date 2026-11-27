@@ -31,7 +31,7 @@ Verdicts are named after what was observed, never after "adoption":
 |---|---|
 | `OPENED_NEW_REVISION` | A process of the target container (excluding exec'd processes) opened the current revision for reading. |
 | `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open, or maps it into memory. |
-| `NO_OLD_REVISION_HELD` | Layer 0 only: no process holds a deleted revision open. It does not show that the current one was read. |
+| `NO_OLD_REVISION_HELD` | Layer 0 only: no process holds a deleted revision open or maps it. It does not show that the current one was read. |
 | `NOT_OPENED_WITHIN_WINDOW` | The observer was armed before the rotation, lost no events, and saw no open of the current revision in the window. |
 | `NOT_UPDATABLE` | The value can never change in the running container: a `subPath` mount, an immutable Secret/ConfigMap, or a key the container takes only as an environment variable. |
 | `NO_CHANGE` | The rotation did not change the watched key's content. |
@@ -299,8 +299,10 @@ Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [d
 
 - Environment variables are read from the container's `env` and `envFrom` only: not from init or
   sidecar containers, not through `$(VAR)` references, and without checking that the key exists in
-  the object or is a valid variable name.
-- A mapping on a node-disk volume is matched by path, so one made through a chroot is not found;
+  the object or is a valid variable name. When several `envFrom` sources carry the same key, the
+  last one sets the variable, but each is reported.
+- A mapping on a node-disk volume is matched by path, so one made through a chroot is not found,
+  nor one whose path holds the literal text `\012` (maps escapes a newline that way);
   on an overlay mount, kernels may report the underlying file's device in `/proc/<pid>/maps`
   (not measured).
 - Layer 0 finds a container's processes by mount namespace and by parent PID. A process that
