@@ -300,8 +300,9 @@ func descends(parent map[int]int, pid, initPID int) bool {
 // or below target's root. That ties the file to the volume however the holder
 // names it: chrooted, or in a mount namespace of its own. Another volume on
 // the same node disk has another root, so its revisions do not count. A
-// deleted file whose mount is in neither table (memfd, a pipe) is not the
-// volume's.
+// deleted file whose mount is in neither table is not the volume's (memfd, a
+// pipe), unless its path runs through a revision directory: then it may be,
+// through a mount detached since, and that is an error.
 //
 // A process that exited, or a descriptor closed, between the listing and the
 // read is skipped. Any other read error is returned, joined with the rest,
@@ -367,11 +368,31 @@ func HeldDeleted(fsys FS, procRoot string, pid int, target Mount, initMounts []M
 			}
 		}
 		m, ok := mounts[id]
-		if ok && sameVolume(m, target) {
+		if !ok {
+			// A detached mount (umount -l after the open) or one in another
+			// namespace. Only a path through a revision directory can be the
+			// volume's; that one cannot be ruled out.
+			if throughRevision(strings.TrimSuffix(l, deletedSuffix)) {
+				errs = append(errs, fmt.Errorf("%s: mount %d of %s is in neither the holder's nor the init's mountinfo", info, id, l))
+			}
+			continue
+		}
+		if sameVolume(m, target) {
 			out = append(out, kubestale.HeldFile{PID: pid, FD: fd, Path: l})
 		}
 	}
 	return out, errors.Join(errs...)
+}
+
+// throughRevision reports whether path runs through a kubelet revision
+// directory (..<timestamp>).
+func throughRevision(path string) bool {
+	for _, seg := range strings.Split(path, "/") {
+		if revisionDir.MatchString(seg) {
+			return true
+		}
+	}
+	return false
 }
 
 // mountID returns the mnt_id line of an fdinfo file.
@@ -404,9 +425,15 @@ func mountTable(fsys FS, base string) (map[int]Mount, error) {
 
 // sameVolume reports whether mount m shows the volume target shows: the same
 // device, with a root at or below target's root. A subPath of the volume
-// (root inside a revision directory) counts.
+// (another mount, pinned to one revision) does not count: the kubelet never
+// updates it, so its file reads as deleted after every rotation however
+// recently it was opened. The scan reports a subPath only when it is the
+// target, as NOT_UPDATABLE.
 func sameVolume(m, target Mount) bool {
 	if m.Major != target.Major || m.Minor != target.Minor {
+		return false
+	}
+	if m.ID != target.ID && m.IsSubPath() {
 		return false
 	}
 	root := strings.TrimSuffix(m.Root, deletedRoot)

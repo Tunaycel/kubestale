@@ -68,8 +68,12 @@ works after the fact, so a rotation that happened before the tool started is sti
   not used: a chrooted holder's descriptors are named from the mount namespace's root while its
   mountinfo is relative to the chroot, and a holder in a mount namespace of its own may see the
   volume elsewhere. Two ConfigMaps on the node's disk share a device but have different roots, so
-  one's revisions never count for the other; a deleted file on a mount in neither table (a memfd)
-  is not the volume's.
+  one's revisions never count for the other. A subPath mount of the same volume does not count
+  either: it is pinned to one revision and reads as deleted after every rotation however recently
+  it was opened (a subPath is reported as `NOT_UPDATABLE` when it is the target). A deleted file
+  on a mount in neither table is not the volume's (a memfd, a pipe), unless its path runs through
+  a revision directory: then it may have been opened through a mount detached since, and the scan
+  ends `INCONCLUSIVE`.
 - **Unreadable is not empty.** A descriptor table or descriptor link of a container process that
   cannot be read, for any reason other than the process having exited, is an error, so the scan
   ends `INCONCLUSIVE` unless it found a held revision. A process whose namespace link or `stat`

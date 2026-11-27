@@ -365,6 +365,33 @@ func TestHeldDeletedSamePathOtherMount(t *testing.T) {
 	}
 }
 
+// A subPath of the same volume is pinned to one revision: its file reads as
+// deleted after every rotation, which says nothing about the whole volume.
+func TestHeldDeletedSubPathOfSameVolume(t *testing.T) {
+	f := procFixture()
+	f.dirs["/proc/44/fd"] = []string{"3"}
+	f.links["/proc/44/fd/3"] = "/etc/app/password (deleted)"
+	f.files["/proc/44/fdinfo/3"] = fdinfo("13")
+	f.files["/proc/44/mountinfo"] = "13 1 0:69 /..2026_11_14_10_00_00.1/password//deleted /etc/app/password ro - tmpfs tmpfs rw\n"
+	got, err := HeldDeleted(f, "/proc", 44, mountByID(t, 2), mounts(t))
+	if err != nil || len(got) != 0 {
+		t.Fatalf("got %+v, %v; want nothing and no error", got, err)
+	}
+}
+
+// A revision opened through a mount that is in neither table (detached since)
+// cannot be ruled out.
+func TestHeldDeletedDetachedMount(t *testing.T) {
+	f := procFixture()
+	f.dirs["/proc/44/fd"] = []string{"3"}
+	f.links["/proc/44/fd/3"] = "/sandbox/..2026_11_14_10_00_00.1/db (deleted)"
+	f.files["/proc/44/fdinfo/3"] = fdinfo("77")
+	f.files["/proc/44/mountinfo"] = "9 1 0:5 / / rw - tmpfs tmpfs rw\n"
+	if _, err := HeldDeleted(f, "/proc", 44, mountByID(t, 2), mounts(t)); err == nil {
+		t.Fatal("a revision on an unknown mount must be an error")
+	}
+}
+
 func TestHeldDeletedExitedProcess(t *testing.T) {
 	got, err := HeldDeleted(procFixture(), "/proc", 77, mountByID(t, 2), mounts(t))
 	if err != nil || got != nil {
