@@ -1,131 +1,40 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 820" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" role="img" aria-label="Timeline of kubestale check: read mountinfo, record the init's start time, arm the eBPF and inotify watches before the rotation, wait for the kubelet's swap, count opens of the new revision within the window, then compare counters and rescan before giving a verdict.">
 <title>Timeline of kubestale check: read mountinfo, record the init's start time, arm the eBPF and inotify watches before the rotation, wait for the kubelet's swap, count opens of the new revision within the window, then compare counters and rescan before giving a verdict.</title>
-<style>text{white-space:pre}</style>
+<style>text{white-space:pre}@keyframes run{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}.comet{fill:none;stroke-dasharray:7 93;animation:run 2.6s linear infinite}@keyframes sweep{from{transform:translateX(0)}to{transform:translateX(var(--d))}}@media (prefers-reduced-motion:reduce){.comet,.cursor{display:none}}</style>
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d6e9ff"/></marker>
-<marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5cc8ff"/></marker>
-<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ffb454"/></marker>
-<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7ee2a0"/></marker>
+<marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7cc4ff"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ffc04d"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4ade80"/></marker>
 <marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8fb3d9"/></marker>
-<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7b72"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff6b85"/></marker>
+<radialGradient id="bg" cx="30%" cy="30%" r="90%"><stop offset="0" stop-color="#16294f"/><stop offset=".55" stop-color="#0a1530"/><stop offset="1" stop-color="#050a18"/></radialGradient>
+<radialGradient id="blob" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#4f8dff" stop-opacity=".18"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/></radialGradient>
+<radialGradient id="blob2" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#17b8a6" stop-opacity=".12"/><stop offset="1" stop-color="#17b8a6" stop-opacity="0"/></radialGradient>
+<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#9ec1ff" stroke-opacity=".05"/></pattern>
+<linearGradient id="title" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#eaf2ff"/><stop offset="1" stop-color="#9fd8ff"/></linearGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<linearGradient id="c0T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f7ff"/><stop offset="1" stop-color="#b9c8ea"/></linearGradient>
+<linearGradient id="c0L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7d8db3"/><stop offset="1" stop-color="#5a6a90"/></linearGradient>
+<linearGradient id="c0R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9aa9cc"/><stop offset="1" stop-color="#6f7fa6"/></linearGradient>
+<linearGradient id="c1T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a8dcff"/><stop offset="1" stop-color="#4f8dff"/></linearGradient>
+<linearGradient id="c1L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2357c4"/><stop offset="1" stop-color="#183f94"/></linearGradient>
+<linearGradient id="c1R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f6be0"/><stop offset="1" stop-color="#1f4eaa"/></linearGradient>
+<linearGradient id="c2T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#ffae2b"/></linearGradient>
+<linearGradient id="c2L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c77a12"/><stop offset="1" stop-color="#8f560c"/></linearGradient>
+<linearGradient id="c2R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3921c"/><stop offset="1" stop-color="#a8650e"/></linearGradient>
+<linearGradient id="c3T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7ff7dc"/><stop offset="1" stop-color="#17b8a6"/></linearGradient>
+<linearGradient id="c3L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f8f86"/><stop offset="1" stop-color="#0a6a66"/></linearGradient>
+<linearGradient id="c3R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14a89c"/><stop offset="1" stop-color="#0c7d76"/></linearGradient>
+<linearGradient id="c4T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb0bb"/><stop offset="1" stop-color="#ff4d6d"/></linearGradient>
+<linearGradient id="c4L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b02a44"/><stop offset="1" stop-color="#851d33"/></linearGradient>
+<linearGradient id="c4R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d93a58"/><stop offset="1" stop-color="#a32540"/></linearGradient>
+<linearGradient id="c5T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c7d6ee"/><stop offset="1" stop-color="#8094bd"/></linearGradient>
+<linearGradient id="c5L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4d5f88"/><stop offset="1" stop-color="#3a4a6e"/></linearGradient>
+<linearGradient id="c5R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64779f"/><stop offset="1" stop-color="#4a5b82"/></linearGradient>
 </defs>
-<rect width="1400" height="820" fill="#0d2a4a"/>
-<line x1="0" y1="0" x2="0" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="20" y1="0" x2="20" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="40" y1="0" x2="40" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="60" y1="0" x2="60" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="80" y1="0" x2="80" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="100" y1="0" x2="100" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="120" y1="0" x2="120" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="140" y1="0" x2="140" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="160" y1="0" x2="160" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="180" y1="0" x2="180" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="200" y1="0" x2="200" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="220" y1="0" x2="220" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="240" y1="0" x2="240" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="260" y1="0" x2="260" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="280" y1="0" x2="280" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="300" y1="0" x2="300" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="320" y1="0" x2="320" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="340" y1="0" x2="340" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="360" y1="0" x2="360" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="380" y1="0" x2="380" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="400" y1="0" x2="400" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="420" y1="0" x2="420" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="440" y1="0" x2="440" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="460" y1="0" x2="460" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="480" y1="0" x2="480" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="500" y1="0" x2="500" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="520" y1="0" x2="520" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="540" y1="0" x2="540" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="560" y1="0" x2="560" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="580" y1="0" x2="580" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="600" y1="0" x2="600" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="620" y1="0" x2="620" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="640" y1="0" x2="640" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="660" y1="0" x2="660" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="680" y1="0" x2="680" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="700" y1="0" x2="700" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="720" y1="0" x2="720" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="740" y1="0" x2="740" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="760" y1="0" x2="760" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="780" y1="0" x2="780" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="800" y1="0" x2="800" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="820" y1="0" x2="820" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="840" y1="0" x2="840" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="860" y1="0" x2="860" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="880" y1="0" x2="880" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="900" y1="0" x2="900" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="920" y1="0" x2="920" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="940" y1="0" x2="940" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="960" y1="0" x2="960" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="980" y1="0" x2="980" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1000" y1="0" x2="1000" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="1020" y1="0" x2="1020" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1040" y1="0" x2="1040" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1060" y1="0" x2="1060" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1080" y1="0" x2="1080" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1100" y1="0" x2="1100" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="1120" y1="0" x2="1120" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1140" y1="0" x2="1140" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1160" y1="0" x2="1160" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1180" y1="0" x2="1180" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1200" y1="0" x2="1200" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="1220" y1="0" x2="1220" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1240" y1="0" x2="1240" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1260" y1="0" x2="1260" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1280" y1="0" x2="1280" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1300" y1="0" x2="1300" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="1320" y1="0" x2="1320" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1340" y1="0" x2="1340" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1360" y1="0" x2="1360" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1380" y1="0" x2="1380" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1400" y1="0" x2="1400" y2="820" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="0" x2="1400" y2="0" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="20" x2="1400" y2="20" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="40" x2="1400" y2="40" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="60" x2="1400" y2="60" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="80" x2="1400" y2="80" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="100" x2="1400" y2="100" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="120" x2="1400" y2="120" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="140" x2="1400" y2="140" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="160" x2="1400" y2="160" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="180" x2="1400" y2="180" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="200" x2="1400" y2="200" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="220" x2="1400" y2="220" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="240" x2="1400" y2="240" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="260" x2="1400" y2="260" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="280" x2="1400" y2="280" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="300" x2="1400" y2="300" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="320" x2="1400" y2="320" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="340" x2="1400" y2="340" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="360" x2="1400" y2="360" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="380" x2="1400" y2="380" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="400" x2="1400" y2="400" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="420" x2="1400" y2="420" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="440" x2="1400" y2="440" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="460" x2="1400" y2="460" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="480" x2="1400" y2="480" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="500" x2="1400" y2="500" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="520" x2="1400" y2="520" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="540" x2="1400" y2="540" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="560" x2="1400" y2="560" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="580" x2="1400" y2="580" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="600" x2="1400" y2="600" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="620" x2="1400" y2="620" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="640" x2="1400" y2="640" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="660" x2="1400" y2="660" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="680" x2="1400" y2="680" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="700" x2="1400" y2="700" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="720" x2="1400" y2="720" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="740" x2="1400" y2="740" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="760" x2="1400" y2="760" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="780" x2="1400" y2="780" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="800" x2="1400" y2="800" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="820" x2="1400" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<rect x="12" y="12" width="1376" height="796" fill="none" stroke="#d6e9ff" stroke-width="2"/>
-<rect x="18" y="18" width="1364" height="784" fill="none" stroke="#d6e9ff" stroke-width="0.6"/>
-<rect x="952" y="728" width="430" height="74" fill="#0d2a4a" stroke="#d6e9ff" stroke-width="1.2"/>
+<rect width="1400" height="820" rx="18" fill="url(#bg)"/><ellipse cx="420" cy="451" rx="490" ry="328" fill="url(#blob)"/><ellipse cx="1120" cy="246" rx="350" ry="246" fill="url(#blob2)"/><rect width="1400" height="820" rx="18" fill="url(#grid)"/><rect x=".5" y=".5" width="1399" height="819" rx="18" fill="none" stroke="#9ec1ff" stroke-opacity=".16"/>
+<rect x="952" y="728" width="430" height="74" fill="#0b1430" stroke="#d6e9ff" stroke-width="1.2" rx="10" stroke-opacity=".35" fill-opacity=".8"/>
 <line x1="952" y1="754" x2="1382" y2="754" stroke="#d6e9ff" stroke-width="0.8"/>
 <line x1="1252" y1="754" x2="1252" y2="802" stroke="#d6e9ff" stroke-width="0.8"/>
 <line x1="1252" y1="778" x2="1382" y2="778" stroke="#d6e9ff" stroke-width="0.8"/>
@@ -136,26 +45,26 @@
 <text x="1262" y="770" font-size="11" fill="#d6e9ff">SHEET 4 OF 5</text>
 <text x="1262" y="794" font-size="11" fill="#d6e9ff">SCALE NTS</text>
 <text x="40.0" y="56.0" font-size="13" fill="#8fb3d9" text-anchor="start" font-weight="normal">FIG. 4</text>
-<text x="40.0" y="80.0" font-size="15" fill="#d6e9ff" text-anchor="start" font-weight="bold">SECTION A-A: kubestale check, armed before the rotation by construction.</text>
-<rect x="220" y="164" width="1120" height="52" fill="#ffb454" fill-opacity="0.06" stroke="#ffb454" stroke-opacity="0.5" stroke-width="1"/>
-<text x="48.0" y="195.0" font-size="14" fill="#ffb454" text-anchor="start" font-weight="bold">kubestale check</text>
-<rect x="220" y="374" width="1120" height="52" fill="#5cc8ff" fill-opacity="0.06" stroke="#5cc8ff" stroke-opacity="0.5" stroke-width="1"/>
-<text x="48.0" y="405.0" font-size="14" fill="#5cc8ff" text-anchor="start" font-weight="bold">kubelet</text>
-<rect x="220" y="514" width="1120" height="52" fill="#7ee2a0" fill-opacity="0.06" stroke="#7ee2a0" stroke-opacity="0.5" stroke-width="1"/>
-<text x="48.0" y="545.0" font-size="14" fill="#7ee2a0" text-anchor="start" font-weight="bold">app (container)</text>
+<text x="40.0" y="84.0" font-size="19" fill="url(#title)" text-anchor="start" font-weight="bold" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">SECTION A-A: kubestale check, armed before the rotation by construction.</text>
+<rect x="220" y="164" width="1120" height="52" fill="#ffc04d" fill-opacity="0.12" stroke="#ffc04d" stroke-opacity="0.5" stroke-width="1" rx="8"/>
+<text x="48.0" y="195.0" font-size="14" fill="#ffc04d" text-anchor="start" font-weight="bold">kubestale check</text>
+<rect x="220" y="374" width="1120" height="52" fill="#7cc4ff" fill-opacity="0.12" stroke="#7cc4ff" stroke-opacity="0.5" stroke-width="1" rx="8"/>
+<text x="48.0" y="405.0" font-size="14" fill="#7cc4ff" text-anchor="start" font-weight="bold">kubelet</text>
+<rect x="220" y="514" width="1120" height="52" fill="#4ade80" fill-opacity="0.12" stroke="#4ade80" stroke-opacity="0.5" stroke-width="1" rx="8"/>
+<text x="48.0" y="545.0" font-size="14" fill="#4ade80" text-anchor="start" font-weight="bold">app (container)</text>
 <line x1="230.0" y1="640.0" x2="1330.0" y2="640.0" stroke="#d6e9ff" stroke-width="1.4" stroke-opacity="1" marker-end="url(#a)"/>
 <text x="1330.0" y="662.0" font-size="12" fill="#8fb3d9" text-anchor="end" font-weight="normal">time (CLOCK_MONOTONIC)</text>
-<circle cx="260" cy="190" r="13" fill="#0d2a4a" stroke="#ffb454" stroke-width="1.8"/>
-<text x="260.0" y="195.0" font-size="13" fill="#ffb454" text-anchor="middle" font-weight="bold">1</text>
-<line x1="260.0" y1="203.0" x2="260.0" y2="632.0" stroke="#ffb454" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
+<circle cx="260" cy="190" r="13" fill="#0d2a4a" stroke="#ffc04d" stroke-width="1.8" filter="url(#glow)"/>
+<text x="260.0" y="195.0" font-size="13" fill="#ffc04d" text-anchor="middle" font-weight="bold">1</text>
+<line x1="260.0" y1="203.0" x2="260.0" y2="632.0" stroke="#ffc04d" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
 <line x1="260.0" y1="634.0" x2="260.0" y2="646.0" stroke="#d6e9ff" stroke-width="1.2" stroke-opacity="1"/>
-<circle cx="350" cy="190" r="13" fill="#0d2a4a" stroke="#ffb454" stroke-width="1.8"/>
-<text x="350.0" y="195.0" font-size="13" fill="#ffb454" text-anchor="middle" font-weight="bold">2</text>
-<line x1="350.0" y1="203.0" x2="350.0" y2="632.0" stroke="#ffb454" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
+<circle cx="350" cy="190" r="13" fill="#0d2a4a" stroke="#ffc04d" stroke-width="1.8" filter="url(#glow)"/>
+<text x="350.0" y="195.0" font-size="13" fill="#ffc04d" text-anchor="middle" font-weight="bold">2</text>
+<line x1="350.0" y1="203.0" x2="350.0" y2="632.0" stroke="#ffc04d" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
 <line x1="350.0" y1="634.0" x2="350.0" y2="646.0" stroke="#d6e9ff" stroke-width="1.2" stroke-opacity="1"/>
-<circle cx="450" cy="190" r="13" fill="#0d2a4a" stroke="#ffb454" stroke-width="1.8"/>
-<text x="450.0" y="195.0" font-size="13" fill="#ffb454" text-anchor="middle" font-weight="bold">3</text>
-<line x1="450.0" y1="203.0" x2="450.0" y2="632.0" stroke="#ffb454" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
+<circle cx="450" cy="190" r="13" fill="#0d2a4a" stroke="#ffc04d" stroke-width="1.8" filter="url(#glow)"/>
+<text x="450.0" y="195.0" font-size="13" fill="#ffc04d" text-anchor="middle" font-weight="bold">3</text>
+<line x1="450.0" y1="203.0" x2="450.0" y2="632.0" stroke="#ffc04d" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
 <line x1="450.0" y1="634.0" x2="450.0" y2="646.0" stroke="#d6e9ff" stroke-width="1.2" stroke-opacity="1"/>
 <text x="245.0" y="240.0" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">read</text>
 <text x="245.0" y="255.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">mountinfo</text>
@@ -165,51 +74,52 @@
 <text x="420.0" y="255.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">then inotify,</text>
 <text x="420.0" y="271.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">then read</text>
 <text x="420.0" y="287.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">revision + hash</text>
-<rect x="410.0" y="126.0" width="218.6" height="20.0" rx="3" fill="#ffb454" fill-opacity="0.16" stroke="#ffb454" stroke-width="1"/>
-<text x="417.0" y="141.0" font-size="11" fill="#ffb454" text-anchor="start" font-weight="bold">stderr: "armed on /etc/secret"</text>
-<text x="240.0" y="300.0" font-size="11" fill="#ffb454" text-anchor="start" font-weight="normal">subPath? NOT_UPDATABLE</text>
-<text x="240.0" y="315.9" font-size="11" fill="#ffb454" text-anchor="start" font-weight="normal">now; nothing is armed</text>
+<rect x="410.0" y="126.0" width="218.6" height="20.0" rx="8" fill="#ffc04d" fill-opacity="0.30" stroke="#ffc04d" stroke-width="1"/>
+<text x="417.0" y="141.0" font-size="11" fill="#ffc04d" text-anchor="start" font-weight="bold">stderr: "armed on /etc/secret"</text>
+<text x="240.0" y="300.0" font-size="11" fill="#ffc04d" text-anchor="start" font-weight="normal">subPath? NOT_UPDATABLE</text>
+<text x="240.0" y="315.9" font-size="11" fill="#ffc04d" text-anchor="start" font-weight="normal">now; nothing is armed</text>
 <line x1="470.0" y1="330.0" x2="640.0" y2="330.0" stroke="#8fb3d9" stroke-width="1.2" stroke-opacity="1" stroke-dasharray="4 3" marker-end="url(#ad)"/>
 <text x="480.0" y="322.0" font-size="11" fill="#8fb3d9" text-anchor="start" font-weight="normal">--wait (default 5m)</text>
-<rect x="650" y="382" width="20" height="36" fill="#5cc8ff" fill-opacity="0.35" stroke="#5cc8ff"/>
-<text x="678.0" y="432.0" font-size="11" fill="#5cc8ff" text-anchor="start" font-weight="normal">rename ..data_tmp over ..data</text>
-<line x1="660.0" y1="382.0" x2="660.0" y2="214.0" stroke="#5cc8ff" stroke-width="1.4" stroke-opacity="1" marker-end="url(#ac)"/>
-<text x="668.0" y="360.0" font-size="11" fill="#5cc8ff" text-anchor="start" font-weight="normal">inotify IN_MOVED_TO</text>
-<circle cx="700" cy="190" r="13" fill="#0d2a4a" stroke="#ffb454" stroke-width="1.8"/>
-<text x="700.0" y="195.0" font-size="13" fill="#ffb454" text-anchor="middle" font-weight="bold">4</text>
-<line x1="700.0" y1="203.0" x2="700.0" y2="632.0" stroke="#ffb454" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
+<rect x="650" y="382" width="20" height="36" fill="#7cc4ff" fill-opacity="0.30" stroke="#7cc4ff" rx="8"/>
+<text x="678.0" y="432.0" font-size="11" fill="#7cc4ff" text-anchor="start" font-weight="normal">rename ..data_tmp over ..data</text>
+<line x1="660.0" y1="382.0" x2="660.0" y2="214.0" stroke="#7cc4ff" stroke-width="1.4" stroke-opacity="1" marker-end="url(#ac)"/>
+<text x="668.0" y="360.0" font-size="11" fill="#7cc4ff" text-anchor="start" font-weight="normal">inotify IN_MOVED_TO</text>
+<circle cx="700" cy="190" r="13" fill="#0d2a4a" stroke="#ffc04d" stroke-width="1.8" filter="url(#glow)"/>
+<text x="700.0" y="195.0" font-size="13" fill="#ffc04d" text-anchor="middle" font-weight="bold">4</text>
+<line x1="700.0" y1="203.0" x2="700.0" y2="632.0" stroke="#ffc04d" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
 <line x1="700.0" y1="634.0" x2="700.0" y2="646.0" stroke="#d6e9ff" stroke-width="1.2" stroke-opacity="1"/>
 <text x="690.0" y="240.0" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">same revision: ignore</text>
 <text x="690.0" y="255.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">key hash unchanged: keep</text>
 <text x="690.0" y="271.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">  waiting (NO_CHANGE)</text>
 <text x="690.0" y="287.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">else: record inode,</text>
 <text x="690.0" y="303.8" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">  open the window</text>
-<rect x="700" y="470" width="380" height="100" fill="#7ee2a0" fill-opacity="0.07" stroke="#7ee2a0" stroke-dasharray="5 4"/>
-<text x="710.0" y="590.0" font-size="11" fill="#7ee2a0" text-anchor="start" font-weight="normal">--window (default 60s): opens that count</text>
-<circle cx="860" cy="540" r="7" fill="#7ee2a0"/>
-<text x="874.0" y="545.0" font-size="11" fill="#7ee2a0" text-anchor="start" font-weight="normal">open() of the new inode</text>
-<line x1="860.0" y1="533.0" x2="860.0" y2="214.0" stroke="#7ee2a0" stroke-width="1.2" stroke-opacity="1" stroke-dasharray="5 3" marker-end="url(#ag)"/>
-<text x="868.0" y="330.0" font-size="11" fill="#7ee2a0" text-anchor="start" font-weight="normal">ring buffer event</text>
-<circle cx="1000" cy="540" r="6" fill="none" stroke="#8fb3d9" stroke-width="1.5"/>
+<rect x="700" y="470" width="380" height="100" fill="#4ade80" fill-opacity="0.14" stroke="#4ade80" stroke-dasharray="5 4" rx="8"/>
+<text x="710.0" y="590.0" font-size="11" fill="#4ade80" text-anchor="start" font-weight="normal">--window (default 60s): opens that count</text>
+<circle cx="860" cy="540" r="7" fill="#4ade80" filter="url(#glow)"/>
+<text x="874.0" y="545.0" font-size="11" fill="#4ade80" text-anchor="start" font-weight="normal">open() of the new inode</text>
+<line x1="860.0" y1="533.0" x2="860.0" y2="214.0" stroke="#4ade80" stroke-width="1.2" stroke-opacity="1" stroke-dasharray="5 3" marker-end="url(#ag)"/>
+<text x="868.0" y="330.0" font-size="11" fill="#4ade80" text-anchor="start" font-weight="normal">ring buffer event</text>
+<circle cx="1000" cy="540" r="6" fill="none" stroke="#8fb3d9" stroke-width="1.5" filter="url(#glow)"/>
 <text x="950.0" y="512.0" font-size="11" fill="#8fb3d9" text-anchor="start" font-weight="normal">exec'd probe: dropped</text>
-<circle cx="1110" cy="190" r="13" fill="#0d2a4a" stroke="#ffb454" stroke-width="1.8"/>
-<text x="1110.0" y="195.0" font-size="13" fill="#ffb454" text-anchor="middle" font-weight="bold">5</text>
-<line x1="1110.0" y1="203.0" x2="1110.0" y2="632.0" stroke="#ffb454" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
+<circle cx="1110" cy="190" r="13" fill="#0d2a4a" stroke="#ffc04d" stroke-width="1.8" filter="url(#glow)"/>
+<text x="1110.0" y="195.0" font-size="13" fill="#ffc04d" text-anchor="middle" font-weight="bold">5</text>
+<line x1="1110.0" y1="203.0" x2="1110.0" y2="632.0" stroke="#ffc04d" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
 <line x1="1110.0" y1="634.0" x2="1110.0" y2="646.0" stroke="#d6e9ff" stroke-width="1.2" stroke-opacity="1"/>
 <text x="1080.0" y="240.0" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">window ends;</text>
 <text x="1080.0" y="255.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">read events</text>
 <text x="1080.0" y="271.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">200 ms more</text>
-<circle cx="1210" cy="190" r="13" fill="#0d2a4a" stroke="#ffb454" stroke-width="1.8"/>
-<text x="1210.0" y="195.0" font-size="13" fill="#ffb454" text-anchor="middle" font-weight="bold">6</text>
-<line x1="1210.0" y1="203.0" x2="1210.0" y2="632.0" stroke="#ffb454" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
+<circle cx="1210" cy="190" r="13" fill="#0d2a4a" stroke="#ffc04d" stroke-width="1.8" filter="url(#glow)"/>
+<text x="1210.0" y="195.0" font-size="13" fill="#ffc04d" text-anchor="middle" font-weight="bold">6</text>
+<line x1="1210.0" y1="203.0" x2="1210.0" y2="632.0" stroke="#ffc04d" stroke-width="0.8" stroke-opacity="0.6" stroke-dasharray="2 4"/>
 <line x1="1210.0" y1="634.0" x2="1210.0" y2="646.0" stroke="#d6e9ff" stroke-width="1.2" stroke-opacity="1"/>
 <text x="1180.0" y="240.0" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">lost events?</text>
 <text x="1180.0" y="255.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">init restarted?</text>
 <text x="1180.0" y="271.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">run Layer 0;</text>
 <text x="1180.0" y="287.9" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">CLI: container</text>
 <text x="1180.0" y="303.8" font-size="11" fill="#d6e9ff" text-anchor="start" font-weight="normal">replaced? (CRI)</text>
-<rect x="1250.0" y="125.0" width="118.2" height="21.0" rx="3" fill="#d6e9ff" fill-opacity="0.16" stroke="#d6e9ff" stroke-width="1"/>
+<rect x="1250.0" y="125.0" width="118.2" height="21.0" rx="8" fill="#d6e9ff" fill-opacity="0.30" stroke="#d6e9ff" stroke-width="1"/>
 <text x="1257.0" y="141.0" font-size="12" fill="#d6e9ff" text-anchor="start" font-weight="bold">verdict + JSON</text>
 <text x="48.0" y="700.0" font-size="12" fill="#d6e9ff" text-anchor="start" font-weight="normal">A rotation before step 3 is never counted: INCONCLUSIVE (no rotation observed) unless Layer 0 finds an old revision held.</text>
 <text x="48.0" y="717.4" font-size="12" fill="#d6e9ff" text-anchor="start" font-weight="normal">A restart always ends INCONCLUSIVE; lost events or read errors do when no open was seen and no old revision is held.</text>
+<defs><linearGradient id="cur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cf3ff" stop-opacity="0"/><stop offset=".5" stop-color="#7cf3ff" stop-opacity=".8"/><stop offset="1" stop-color="#7cf3ff" stop-opacity="0"/></linearGradient></defs><g class="cursor" style="--d:1090px;animation:sweep 9s linear infinite"><rect x="238" y="150" width="2" height="490" fill="url(#cur)" filter="url(#glow)"/><circle cx="239" cy="640" r="4" fill="#7cf3ff" filter="url(#glow)"/></g>
 </svg>
