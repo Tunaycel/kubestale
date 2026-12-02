@@ -189,3 +189,14 @@ func TestScanUnreadableDescriptorIsNotClean(t *testing.T) {
 		t.Fatalf("verdict %s (%s), want %s", rep.Verdict, rep.Reason, kubestale.Inconclusive)
 	}
 }
+
+// B2: a process that mapped the old revision and closed the descriptor still
+// reads it.
+func TestScanMappedRevision(t *testing.T) {
+	f := fixture()
+	f.files["/proc/10/maps"] = "7f00-7f01 r--s 00000000 00:45 12 /etc/secret/..2026_11_14_10_00_00.1/db (deleted)\n"
+	rep := run(f, "/etc/secret")
+	if rep.Verdict != kubestale.HoldsOldRevision || len(rep.Evidence.HeldOld) != 1 || !rep.Evidence.HeldOld[0].Mapped {
+		t.Fatalf("verdict %s (%s), evidence %+v; want a mapped held revision", rep.Verdict, rep.Reason, rep.Evidence.HeldOld)
+	}
+}

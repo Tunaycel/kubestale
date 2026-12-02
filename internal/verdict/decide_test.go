@@ -1,6 +1,7 @@
 package verdict
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Tunaycel/kubestale/pkg/kubestale"
@@ -19,6 +20,10 @@ func TestDecide(t *testing.T) {
 	}{
 		{"subPath wins over everything", with(func(e *kubestale.Evidence) { e.SubPath = true; e.Opens = opens }), kubestale.NotUpdatable},
 		{"immutable", kubestale.Evidence{Immutable: true}, kubestale.NotUpdatable},
+		{"environment only", kubestale.Evidence{EnvOnly: true, EnvVars: []string{"DB_PASS"}}, kubestale.NotUpdatable},
+		{"environment beside a volume", kubestale.Evidence{EnvVars: []string{"DB_PASS"}, HeldOld: held}, kubestale.HoldsOldRevision},
+		{"environment beside an opened revision", with(func(e *kubestale.Evidence) { e.Opens = opens; e.EnvVars = []string{"DB_PASS"} }), kubestale.OpenedNewRevision},
+		{"mapped old revision", kubestale.Evidence{HeldOld: []kubestale.HeldFile{{PID: 10, FD: -1, Mapped: true, Path: "/etc/s/x (deleted)"}}}, kubestale.HoldsOldRevision},
 		{"restart is never negative", with(func(e *kubestale.Evidence) { e.ContainerRestarted = true }), kubestale.Inconclusive},
 		{"open seen", with(func(e *kubestale.Evidence) { e.Opens = opens }), kubestale.OpenedNewRevision},
 		{"open stands despite errors", with(func(e *kubestale.Evidence) { e.Opens = opens; e.Errors = []string{"x"} }), kubestale.OpenedNewRevision},
@@ -45,5 +50,29 @@ func TestDecide(t *testing.T) {
 				t.Fatal("empty reason")
 			}
 		})
+	}
+}
+
+// A key also in the environment is named in the reason, whatever the volume's
+// verdict.
+func TestDecideNamesEnvironment(t *testing.T) {
+	_, r := Decide(kubestale.Evidence{EnvVars: []string{"DB_PASS"}})
+	if !strings.Contains(r, "DB_PASS") || !strings.Contains(r, "never update") {
+		t.Fatalf("reason %q does not name the environment variable", r)
+	}
+	_, r = Decide(kubestale.Evidence{EnvVars: []string{"DB_PASS"}, EnvOnly: true})
+	if strings.Count(r, "DB_PASS") != 1 {
+		t.Fatalf("env-only reason %q names the variable more than once", r)
+	}
+	_, r = Decide(kubestale.Evidence{EnvVars: []string{"DB_PASS"}, EnvOnly: true, Immutable: true})
+	if !strings.Contains(r, "immutable") || strings.Count(r, "DB_PASS") != 1 {
+		t.Fatalf("immutable env-only reason %q must name both", r)
+	}
+}
+
+func TestDecideMappedReason(t *testing.T) {
+	_, r := Decide(kubestale.Evidence{HeldOld: []kubestale.HeldFile{{PID: 10, FD: -1, Mapped: true, Path: "/etc/s/x (deleted)"}}})
+	if !strings.Contains(r, "maps") || strings.Contains(r, "fd -1") {
+		t.Fatalf("reason %q does not describe a mapping", r)
 	}
 }

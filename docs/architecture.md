@@ -30,10 +30,10 @@ Verdicts are named after what was observed, never after "adoption":
 | Verdict | Meaning |
 |---|---|
 | `OPENED_NEW_REVISION` | A process of the target container (excluding exec'd processes) opened the current revision for reading. |
-| `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open. |
-| `NO_OLD_REVISION_HELD` | Layer 0 only: no process holds a deleted revision open. It does not show that the current one was read. |
+| `HOLDS_OLD_REVISION` | A process of the target container holds a deleted revision open, or maps it into memory. |
+| `NO_OLD_REVISION_HELD` | Layer 0 only: no process holds a deleted revision open or maps it. It does not show that the current one was read. |
 | `NOT_OPENED_WITHIN_WINDOW` | The observer was armed before the rotation, lost no events, and saw no open of the current revision in the window. |
-| `NOT_UPDATABLE` | The file can never change in place: a `subPath` mount or an immutable Secret/ConfigMap. |
+| `NOT_UPDATABLE` | The value can never change in the running container: a `subPath` mount, an immutable Secret/ConfigMap, or a key the container takes only as an environment variable. |
 | `NO_CHANGE` | The rotation did not change the watched key's content. |
 | `INCONCLUSIVE` | Anything the tool could not observe: lost events, a read error, an unresolved target, a rotation before the observer was armed, a restarted container. |
 | `UNSUPPORTED` | The kernel or node cannot run the requested layer. |
@@ -72,6 +72,13 @@ works after the fact, so a rotation that happened before the tool started is sti
   on a mount in neither table is not the volume's (a memfd, a pipe), unless its path runs through
   a revision directory: then it may have been opened through a mount detached since, and the scan
   ends `INCONCLUSIVE`.
+- **Mapped files.** `/proc/<pid>/maps` is read too: a process that mapped a revision (`mmap`) and
+  closed the descriptor holds no descriptor for it but still reads the old content. maps gives the
+  file's device and path, not the mount, so a deleted mapping counts when it is on the volume's
+  device and its path lies under the mount path, or, for a tmpfs or ramfs volume (a device of its
+  own), runs through a revision directory. A subPath names its mount point there, not a revision
+  directory, and does not count. On a node-disk volume a mapping under another path (a chrooted
+  holder) is not matched.
 - **Unreadable is not empty.** A descriptor table or descriptor link of a container process that
   cannot be read, for any reason other than the process having exited, is an error, so the scan
   ends `INCONCLUSIVE` unless it found a held revision. A process whose namespace link or `stat`
@@ -290,6 +297,14 @@ Linux 7.0 (CI runner) 4377 instructions (64-byte stack) and about 120 ns. See [d
 
 ## 7. Known limits
 
+- Environment variables are read from the container's `env` and `envFrom` only: not from init or
+  sidecar containers, not through `$(VAR)` references, and without checking that the key exists in
+  the object or is a valid variable name. When several `envFrom` sources carry the same key, the
+  last one sets the variable, but each is reported.
+- A mapping on a node-disk volume is matched by path, so one made through a chroot is not found,
+  nor one whose path holds the literal text `\012` (maps escapes a newline that way);
+  on an overlay mount, kernels may report the underlying file's device in `/proc/<pid>/maps`
+  (not measured).
 - Layer 0 finds a container's processes by mount namespace and by parent PID. A process that
   moved to a mount namespace of its own and was then reparented away from the init (to `pause`
   with `shareProcessNamespace`, or to a subreaper) is not found; neither is a thread with its own

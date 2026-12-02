@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -108,5 +109,60 @@ func TestLocateSubPathExpr(t *testing.T) {
 	p.Spec.Containers[0].VolumeMounts[0].SubPathExpr = "$(POD_NAME)"
 	if _, err := Locate(p, "app", appSecret, "password"); err == nil || !strings.Contains(err.Error(), "subPathExpr") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func envPod() *corev1.Pod {
+	return &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{
+		Name: "app",
+		Env: []corev1.EnvVar{
+			{Name: "DB_PASS", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "app-secret"}, Key: "password"}}},
+			{Name: "DB_USER", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "app-secret"}, Key: "user"}}},
+			{Name: "MODE", ValueFrom: &corev1.EnvVarSource{ConfigMapKeyRef: &corev1.ConfigMapKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "app-secret"}, Key: "password"}}},
+			{Name: "PLAIN", Value: "x"},
+			{Name: "CFG_MODE", Value: "fixed"},
+		},
+		EnvFrom: []corev1.EnvFromSource{
+			{Prefix: "CFG_", ConfigMapRef: &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "app-config"}}},
+		},
+	}, {
+		Name: "other",
+		Env: []corev1.EnvVar{{Name: "OTHER", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+			LocalObjectReference: corev1.LocalObjectReference{Name: "app-secret"}, Key: "password"}}}},
+	}}}}
+}
+
+// B3: a key the container takes from the environment never changes in it.
+func TestEnvUses(t *testing.T) {
+	p := envPod()
+	cases := []struct {
+		name string
+		src  Source
+		key  string
+		want string
+	}{
+		{"secretKeyRef for the key", appSecret, "password", "DB_PASS"},
+		{"any key of the Secret", appSecret, "", "DB_PASS,DB_USER"},
+		{"a key no env takes", appSecret, "token", ""},
+		{"envFrom names the prefixed key", appConfig, "app.yaml", "CFG_app.yaml"},
+		{"envFrom of any key", appConfig, "", "envFrom CFG_*"},
+		{"explicit env overrides envFrom", appConfig, "MODE", ""},
+		{"same name, other kind", Source{Kind: ConfigMapSource, Name: "app-secret"}, "password", "MODE"},
+	}
+	for _, c := range cases {
+		got := strings.Join(EnvUses(p, "app", c.src, c.key), ",")
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLocateNotProjected(t *testing.T) {
+	_, err := Locate(envPod(), "app", appSecret, "password")
+	if !errors.Is(err, ErrNotProjected) {
+		t.Fatalf("got %v, want ErrNotProjected", err)
 	}
 }

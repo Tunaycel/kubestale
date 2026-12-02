@@ -9,8 +9,22 @@ import (
 	"github.com/Tunaycel/kubestale/pkg/kubestale"
 )
 
-// Decide returns the verdict and its reason for the given evidence.
+// Decide returns the verdict and its reason for the given evidence. When the
+// key also reaches the container as environment variables next to the volume
+// that was checked, the reason says so: those never update, whatever the
+// volume's verdict.
 func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
+	v, r := decide(e)
+	// An env-only reason already names the variables, unless an immutable
+	// object decided first.
+	if len(e.EnvVars) > 0 && (!e.EnvOnly || e.Immutable) {
+		r += "; the key also reaches the container as environment variable(s) " + strings.Join(e.EnvVars, ", ") +
+			", which never update in a running container"
+	}
+	return v, r
+}
+
+func decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	if e.SubPath {
 		if e.PinnedRevisionDeleted {
 			return kubestale.NotUpdatable, fmt.Sprintf("the file is a subPath mount pinned to revision %s, which a later rotation deleted; the container reads stale content", e.PinnedRevision)
@@ -19,6 +33,10 @@ func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	}
 	if e.Immutable {
 		return kubestale.NotUpdatable, "the Secret or ConfigMap is immutable, so the kubelet never updates it"
+	}
+	if e.EnvOnly {
+		return kubestale.NotUpdatable, "the key reaches the container only as environment variable(s) " + strings.Join(e.EnvVars, ", ") +
+			", which the kubelet sets at start and never updates; only a restart picks up a new value"
 	}
 	if e.SandboxedRuntime != "" {
 		return kubestale.Unsupported, "the container runs under " + e.SandboxedRuntime + ", which has its own kernel; the host cannot see its files or opens"
@@ -31,12 +49,15 @@ func Decide(e kubestale.Evidence) (kubestale.Verdict, string) {
 	if len(e.Opens) > 0 {
 		r := fmt.Sprintf("%s (pid %d) opened the current revision", e.Opens[0].Comm, e.Opens[0].PID)
 		if len(e.HeldOld) > 0 {
-			r += fmt.Sprintf("; %d descriptor(s) still hold a deleted revision", len(e.HeldOld))
+			r += fmt.Sprintf("; %d deleted revision(s) still held open or mapped", len(e.HeldOld))
 		}
 		return kubestale.OpenedNewRevision, r
 	}
 	if len(e.HeldOld) > 0 {
 		h := e.HeldOld[0]
+		if h.Mapped {
+			return kubestale.HoldsOldRevision, fmt.Sprintf("pid %d maps a deleted revision into memory: %s", h.PID, h.Path)
+		}
 		return kubestale.HoldsOldRevision, fmt.Sprintf("pid %d holds a deleted revision open on fd %d: %s", h.PID, h.FD, h.Path)
 	}
 

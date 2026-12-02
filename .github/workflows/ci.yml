@@ -154,7 +154,7 @@ jobs:
       - name: Cluster tools
         run: ./hack/doctor.sh cluster
 
-      - name: Scenarios E01-E28
+      - name: Scenarios E01-E30
         run: ./test/e2e/run.sh | tee "$RUNNER_TEMP/e2e.txt"
 
       - name: Job summary

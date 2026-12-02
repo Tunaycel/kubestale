@@ -50,6 +50,30 @@ type target struct {
 	before       resolve.Container
 	immutability resolve.Immutability
 	sandboxed    string // the sandboxed runtime, if any
+	// envVars take the key from the environment; envOnly: nothing else does.
+	envVars []string
+	envOnly bool
+}
+
+// notUpdatable reports a target whose key can never change in the
+// container: it reaches it only through environment variables.
+func (t *target) notUpdatable() (kubestale.Report, bool) {
+	if !t.envOnly {
+		return kubestale.Report{}, false
+	}
+	rep := kubestale.Report{Target: t.Target, Evidence: kubestale.Evidence{EnvVars: t.envVars, EnvOnly: true}}
+	applyImmutability(t, &rep.Evidence)
+	return rep, true
+}
+
+// applyEnv records environment variables that take the key next to the
+// volume a run observed: the app may read either.
+func applyEnv(t *target, ev *kubestale.Evidence) {
+	if len(t.envVars) > 0 {
+		ev.EnvVars = t.envVars
+		fmt.Fprintf(os.Stderr, "kubestale: %s also reaches the container as environment variable(s) %s, which never update\n",
+			t.Source, strings.Join(t.envVars, ", "))
+	}
 }
 
 // unsupported reports a target no layer can observe.
@@ -128,6 +152,9 @@ func (t *targetFlags) resolve(ctx context.Context, cmd string, needKey bool) (*t
 		if err := t.fromSpec(ctx, out, src); err != nil {
 			return fail(fmt.Errorf("%s: %w", cmd, err))
 		}
+		if out.envOnly {
+			return out, nil // no mount to check: the key is in the environment only
+		}
 	}
 	if _, ok := c.MountAt(out.MountPath); !ok {
 		return fail(fmt.Errorf("%s: %s is not a mount of %s/%s container %s; its volume mounts: %s",
@@ -154,7 +181,18 @@ func (t *targetFlags) fromSpec(ctx context.Context, out *target, src resolve.Sou
 		return fmt.Errorf("pod %s/%s in the API server (uid %s) is not the one running on this node (uid %s)",
 			out.Namespace, out.Pod, pod.UID, out.before.PodUID)
 	}
+	out.envVars = resolve.EnvUses(pod, out.Container, src, t.key)
+	out.Source = src.String()
 	locs, err := resolve.Locate(pod, out.Container, src, t.key)
+	if errors.Is(err, resolve.ErrNotProjected) && len(out.envVars) > 0 {
+		if t.mount != "" {
+			return fmt.Errorf("%w; it reaches the container as environment variable(s) %s: drop --mount",
+				err, strings.Join(out.envVars, ", "))
+		}
+		out.envOnly = true
+		out.immutability, err = api.Immutable(ctx, out.Namespace, src)
+		return err
+	}
 	if err != nil {
 		return err
 	}

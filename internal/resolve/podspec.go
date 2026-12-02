@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"sort"
@@ -39,6 +40,51 @@ type Location struct {
 	SubPath bool
 }
 
+// ErrNotProjected: no volume of the container projects the source's key.
+var ErrNotProjected = errors.New("not projected by a volume of the container")
+
+// EnvUses returns the container's environment variables that take key of src
+// (any key when key is empty): the name of an env entry whose valueFrom names
+// it, and for an envFrom of the whole source the prefixed key, or
+// "envFrom <prefix>*" without a key. An explicit env entry of the same name
+// overrides envFrom, as in the kubelet. The kubelet resolves both when the
+// container starts and never updates them. Whether the key exists in the
+// object is not checked.
+func EnvUses(pod *corev1.Pod, container string, src Source, key string) []string {
+	var out []string
+	for _, c := range pod.Spec.Containers {
+		if c.Name != container {
+			continue
+		}
+		explicit := map[string]bool{}
+		for _, e := range c.Env {
+			explicit[e.Name] = true
+		}
+		for _, e := range c.Env {
+			if e.ValueFrom == nil {
+				continue
+			}
+			switch r := e.ValueFrom; {
+			case r.SecretKeyRef != nil && src.Kind == SecretSource && r.SecretKeyRef.Name == src.Name && (key == "" || r.SecretKeyRef.Key == key),
+				r.ConfigMapKeyRef != nil && src.Kind == ConfigMapSource && r.ConfigMapKeyRef.Name == src.Name && (key == "" || r.ConfigMapKeyRef.Key == key):
+				out = append(out, e.Name)
+			}
+		}
+		for _, e := range c.EnvFrom {
+			if (e.SecretRef != nil && src.Kind == SecretSource && e.SecretRef.Name == src.Name) ||
+				(e.ConfigMapRef != nil && src.Kind == ConfigMapSource && e.ConfigMapRef.Name == src.Name) {
+				switch {
+				case key == "":
+					out = append(out, "envFrom "+e.Prefix+"*")
+				case !explicit[e.Prefix+key]:
+					out = append(out, e.Prefix+key)
+				}
+			}
+		}
+	}
+	return out
+}
+
 // Locate finds every place the container sees key of src, from the pod
 // spec. With an empty key it returns every mount of a volume that projects
 // src. A volume with an items list projects only the listed keys, under
@@ -66,7 +112,7 @@ func Locate(pod *corev1.Pod, container string, src Source, key string) ([]Locati
 		if key != "" {
 			what = fmt.Sprintf("key %q of %s", key, src)
 		}
-		return nil, fmt.Errorf("no volume of pod %s/%s projects %s", pod.Namespace, pod.Name, what)
+		return nil, fmt.Errorf("no volume of pod %s/%s projects %s: %w", pod.Namespace, pod.Name, what, ErrNotProjected)
 	}
 
 	var out []Location
@@ -85,8 +131,8 @@ func Locate(pod *corev1.Pod, container string, src Source, key string) ([]Locati
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("container %s does not mount a volume that projects %s (volumes: %s)",
-			container, src, strings.Join(keys(file), ", "))
+		return nil, fmt.Errorf("container %s does not mount a volume that projects %s (volumes: %s): %w",
+			container, src, strings.Join(keys(file), ", "), ErrNotProjected)
 	}
 	return out, nil
 }

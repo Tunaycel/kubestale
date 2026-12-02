@@ -384,6 +384,87 @@ func HeldDeleted(fsys FS, procRoot string, pid int, target Mount, initMounts []M
 	return out, errors.Join(errs...)
 }
 
+// HeldMapped returns the deleted files of the volume mount target that pid
+// maps into memory, from /proc/<pid>/maps. A process that mapped a revision
+// and closed the descriptor holds no descriptor for it, but still reads the
+// old content.
+//
+// maps gives the file's device and path, not the mount. A mapping counts when
+// its path ends in " (deleted)", it is on target's device, its path runs
+// through a revision directory, and either lies under mountPath or the volume
+// is a tmpfs or ramfs of its own (a chrooted holder names it otherwise). A
+// subPath of the volume names its mount point, not a revision directory, and
+// does not count. On a node-disk volume (ConfigMap) a mapping under another
+// path is not matched, since other volumes share that device.
+func HeldMapped(fsys FS, procRoot string, pid int, target Mount, mountPath string) ([]kubestale.HeldFile, error) {
+	name := filepath.Join(procRoot, strconv.Itoa(pid), "maps")
+	raw, err := fsys.ReadFile(name)
+	if err != nil {
+		if gone(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	mountPath = strings.TrimSuffix(mountPath, "/")
+	ownFS := target.FSType == "tmpfs" || target.FSType == "ramfs"
+	seen := map[string]bool{}
+	var out []kubestale.HeldFile
+	for _, line := range strings.Split(string(raw), "\n") {
+		// address perms offset dev inode path; the path may hold spaces.
+		f := strings.Fields(line)
+		if len(f) < 6 {
+			continue
+		}
+		major, minor, ok := mapsDev(f[3])
+		if !ok || major != target.Major || minor != target.Minor {
+			continue
+		}
+		path := afterFields(line, 5)
+		p, deleted := strings.CutSuffix(path, deletedSuffix)
+		if !deleted || seen[path] {
+			continue
+		}
+		p = strings.ReplaceAll(p, `\012`, "\n") // maps escapes only the newline
+		// The kernel names the file it resolved, so a revision of the volume
+		// always runs through its ..<timestamp> directory; a file of a mount
+		// nested under the volume, or a subPath (its mount point), does not.
+		if throughRevision(p) && (strings.HasPrefix(p, mountPath+"/") || ownFS) {
+			seen[path] = true
+			out = append(out, kubestale.HeldFile{PID: pid, FD: -1, Mapped: true, Path: path})
+		}
+	}
+	return out, nil
+}
+
+// afterFields returns line from its (n+1)th space-separated field on, with
+// the spaces inside that rest kept.
+func afterFields(line string, n int) string {
+	s := line
+	for i := 0; i < n; i++ {
+		s = strings.TrimLeft(s, " ")
+		j := strings.IndexByte(s, ' ')
+		if j < 0 {
+			return ""
+		}
+		s = s[j:]
+	}
+	return strings.TrimLeft(s, " ")
+}
+
+// mapsDev parses the "major:minor" field of /proc/<pid>/maps, in hex.
+func mapsDev(s string) (major, minor uint32, ok bool) {
+	a, b, ok := strings.Cut(s, ":")
+	if !ok {
+		return 0, 0, false
+	}
+	x, err1 := strconv.ParseUint(a, 16, 32)
+	y, err2 := strconv.ParseUint(b, 16, 32)
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return uint32(x), uint32(y), true
+}
+
 // throughRevision reports whether path runs through a kubelet revision
 // directory (..<timestamp>).
 func throughRevision(path string) bool {
