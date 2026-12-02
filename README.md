@@ -9,7 +9,7 @@ container and reports whether they still hold the old revision open, or opened t
 It is for pods that are deliberately not restarted on a change: secrets rotated by External
 Secrets Operator, Vault or cert-manager, and applications that claim to hot-reload.
 
-![Exploded view of kubestale's layers above a Linux node](docs/images/fig1-layers.svg)
+![Animated: the kubelet writes a new revision and swaps ..data, the app keeps the old file open, kubestale scan reports HOLDS_OLD_REVISION, and after a reload NO_OLD_REVISION_HELD](docs/images/fig0-rotation-live.svg)
 
 ## Contents
 
@@ -84,6 +84,8 @@ the API server is a setup error (exit 2) with no report.
 ## Layer by layer
 
 Each layer works on its own. Higher layers add evidence; none is required by the ones below.
+
+![Exploded view of kubestale's layers above a Linux node](docs/images/fig1-layers.svg)
 
 | Layer | Command | Needs | Answers |
 |---|---|---|---|
