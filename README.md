@@ -24,6 +24,7 @@ Secrets Operator, Vault or cert-manager, and applications that claim to hot-relo
 - [Install](#install)
 - [Usage](#usage)
 - [Requirements](#requirements)
+  - [The CRI socket controls every container on the node](#the-cri-socket-controls-every-container-on-the-node)
 - [How kubestale protects the node](#how-kubestale-protects-the-node)
 - [Package layout](#package-layout)
 - [As a library](#as-a-library)
@@ -264,13 +265,41 @@ report), 3 inconclusive, unsupported or no change.
 | `CAP_SYS_PTRACE` | both layers | the kernel checks ptrace read access before it shows another process's fd table or namespace links; `check` also reads the volume through `/proc/<pid>/root` |
 | `CAP_BPF`, `CAP_PERFMON` (in practice `CAP_SYS_ADMIN`, which the end-to-end tests add for attaching `fexit`) | Layer 1 | to load and attach the program; when loading fails for lack of permission the check reports `INCONCLUSIVE` |
 | Kernel with BTF and `fexit`, Linux 5.8+ | Layer 1 | `fexit` is x86_64 5.5+ and about 6.0+ on arm64; the BPF ring buffer and `statx` mount IDs need 5.8. A kernel that lacks them makes Layer 1 report `UNSUPPORTED`, and Layer 0 still runs (tested on 5.4) |
-| the CRI socket | `-n`/`--pod` | to find the init PID and the container's mounts |
+| the CRI socket | `-n`/`--pod` | to find the init PID and the container's mounts; it gives control of every container on the node, see [below](#the-cri-socket-controls-every-container-on-the-node) |
 | `get` on pods | `--secret`, `--configmap` | to read the pod spec |
 | `get` on secrets and configmaps | the immutable flag | without it the flag is reported unknown (`immutable_unknown`) and the run goes on |
 
 Run it as UID 0 in a pod that drops every other capability, is not privileged and has a
-read-only root filesystem, as the end-to-end tests do. cgroup v1 and v2 both work: no cgroup data is used, and the integration
+read-only root filesystem, as the end-to-end tests do, and mount the CRI socket only when you
+pass `-n`/`--pod` (the tests mount it in every pod for convenience). cgroup v1 and v2 both work: no cgroup data is used, and the integration
 tests also run on a cgroup v1 VM in CI.
+
+### The CRI socket controls every container on the node
+
+kubestale calls three read-only CRI methods (`ListContainers`, `ContainerStatus`,
+`PodSandboxStatus`), but the socket does not limit a client to those. Whoever can connect to it
+can use the whole CRI: create, start, stop and exec into any container on the node. Treat it as
+root on the node. Mounting the socket with `readOnly: true` does not change this: a read-only
+mount does not stop a process from connecting to a socket on it.
+
+Measured on a kind node with containerd: a pod running as UID 0 with every capability dropped,
+not privileged, and with the socket mounted read-only (as the end-to-end tests mount it) listed
+34 containers, ran `id` as root inside another pod's container and stopped that container.
+Starting a privileged container through it was not tried.
+
+Every kubestale pod is already a node administrator's tool: it runs as root with `hostPID` and
+`CAP_SYS_PTRACE`, and a check adds the broad Layer 1 capabilities. The socket adds control of
+every container on top of that. So, with or without the socket:
+
+- Do not leave it running. Start it for one scan or check and delete it.
+- Limit who can create it, `exec` into it or change its image, as you would for any pod that
+  mounts host paths.
+
+`--pid` needs no socket (find the PID on the node with `crictl inspect`, `info.pid`), but it gives
+up `--secret` and `--configmap` (and with them the pod UID check, `items`, the immutable flag and
+the environment), the CRI's restart check, sandboxed runtime detection, and the opens of a daemon
+reparented to pause under `shareProcessNamespace`, which can make a `check` report
+`NOT_OPENED_WITHIN_WINDOW` for an app that did reload. See [Finding the target](#finding-the-target).
 
 ## How kubestale protects the node
 

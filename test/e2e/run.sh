@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # run.sh is the end-to-end suite. It runs against a real kind cluster:
 # a real kubelet writes the Secret volumes with its AtomicWriter, a real
-# rotation swaps ..data, and kubestale runs in a hostPID pod on the node, the
-# way the agent will be deployed.
+# rotation swaps ..data, and kubestale runs in a one-shot hostPID pod on the
+# node.
 #
 # Environment:
 #   CLUSTER  kind cluster name (default kubestale-e2e)
