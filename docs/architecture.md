@@ -153,7 +153,7 @@ internal/observer      eBPF loader and ring buffer reader        (Layer 1, Linux
 internal/verdict       evidence -> verdict, the only place verdicts are decided
 bpf/                   kernel program (C, CO-RE)
 test/e2e               kind scenarios: the adversarial matrix
-deploy/                DaemonSet for the agent mode
+deploy/                DaemonSet for the agent mode (planned)
 ```
 
 ### Target resolution
@@ -255,7 +255,7 @@ it. Two `kubestale check` processes each load their own program and do not inter
 |---|---|---|
 | `kubestale scan` | One-off scan of a node or pod: who holds deleted revisions | 0 |
 | `kubestale check` | Arm, wait for one rotation, report one verdict (CI) | 0, 1 |
-| `kubestale agent` | DaemonSet; every rotation of every watched volume; Prometheus metrics | 0, 1, (2) |
+| `kubestale agent` (planned) | DaemonSet; every rotation of every watched volume; Prometheus metrics | 0, 1, (2) |
 
 Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` and
 `kubestale_revision_not_opened_seconds{...}`.
@@ -290,6 +290,15 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
   mount mountinfo names for the path; it is never held open, since an open descriptor would hold
   back the inotify events that report the pod going away.
 - cgroup v1 and v2 both work: no cgroup ID is used.
+- Resolving through the CRI mounts the runtime's socket. kubestale calls only `ListContainers`,
+  `ContainerStatus` and `PodSandboxStatus`, but the socket accepts every CRI call from any client
+  that connects, and a read-only mount does not stop a connect. Measured on kind with containerd:
+  a pod with every capability dropped and the socket mounted read-only listed the node's
+  containers, ran a command as root in another pod's container and stopped it, and started a
+  privileged container that entered the node's mount namespace as root. Every kubestale pod
+  is a node administrator's tool, run for one scan or check; the socket adds control of every
+  container and root on the node. `--pid` needs no socket but gives up what the CRI and the pod
+  spec provide (README, "The CRI socket controls every container on the node").
 
 Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the verifier processes
 6059 instructions (64-byte stack) and the program adds about 139 ns per `open` system-wide; on
@@ -393,5 +402,6 @@ with an E-number run today in `test/e2e/run.sh`.
 1. **v0.1:** Layer 0 (`kubestale scan`), procfs and mountinfo, JSON report, scenarios 6, 7, 13,
    14 (passing on kind), 2 with Layer 1.
 2. **v0.2:** Layer 1 (`kubestale check`), CRI resolution, scenarios 1, 3–5, 8–12.
-3. **v0.3:** agent mode, Prometheus metrics, DaemonSet.
+3. **v0.3:** agent mode, Prometheus metrics, DaemonSet. A DaemonSet runs all the time, so its
+   design must first settle how it reaches the CRI without the risk described in §6.
 4. **Later:** Layer 2 TLS probe.
