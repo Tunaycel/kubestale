@@ -1,136 +1,40 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 920" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" role="img" aria-label="Exploded isometric view of kubestale's layers above a Linux node: Layer 0 reads /proc, Layer 1 traces opens at the security_file_open hook, Layer 2 (planned) probes the container's TLS port.">
 <title>Exploded isometric view of kubestale's layers above a Linux node: Layer 0 reads /proc, Layer 1 traces opens at the security_file_open hook, Layer 2 (planned) probes the container's TLS port.</title>
-<style>text{white-space:pre}</style>
+<style>text{white-space:pre}@keyframes run{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}.comet{fill:none;stroke-dasharray:7 93;animation:run 2.6s linear infinite}@keyframes sweep{from{transform:translateX(0)}to{transform:translateX(var(--d))}}@media (prefers-reduced-motion:reduce){.comet,.cursor{display:none}}</style>
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d6e9ff"/></marker>
-<marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5cc8ff"/></marker>
-<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ffb454"/></marker>
-<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7ee2a0"/></marker>
+<marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7cc4ff"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ffc04d"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4ade80"/></marker>
 <marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8fb3d9"/></marker>
-<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7b72"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff6b85"/></marker>
+<radialGradient id="bg" cx="30%" cy="30%" r="90%"><stop offset="0" stop-color="#16294f"/><stop offset=".55" stop-color="#0a1530"/><stop offset="1" stop-color="#050a18"/></radialGradient>
+<radialGradient id="blob" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#4f8dff" stop-opacity=".18"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/></radialGradient>
+<radialGradient id="blob2" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#17b8a6" stop-opacity=".12"/><stop offset="1" stop-color="#17b8a6" stop-opacity="0"/></radialGradient>
+<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#9ec1ff" stroke-opacity=".05"/></pattern>
+<linearGradient id="title" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#eaf2ff"/><stop offset="1" stop-color="#9fd8ff"/></linearGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<linearGradient id="c0T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f7ff"/><stop offset="1" stop-color="#b9c8ea"/></linearGradient>
+<linearGradient id="c0L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7d8db3"/><stop offset="1" stop-color="#5a6a90"/></linearGradient>
+<linearGradient id="c0R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9aa9cc"/><stop offset="1" stop-color="#6f7fa6"/></linearGradient>
+<linearGradient id="c1T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a8dcff"/><stop offset="1" stop-color="#4f8dff"/></linearGradient>
+<linearGradient id="c1L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2357c4"/><stop offset="1" stop-color="#183f94"/></linearGradient>
+<linearGradient id="c1R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f6be0"/><stop offset="1" stop-color="#1f4eaa"/></linearGradient>
+<linearGradient id="c2T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#ffae2b"/></linearGradient>
+<linearGradient id="c2L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c77a12"/><stop offset="1" stop-color="#8f560c"/></linearGradient>
+<linearGradient id="c2R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3921c"/><stop offset="1" stop-color="#a8650e"/></linearGradient>
+<linearGradient id="c3T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7ff7dc"/><stop offset="1" stop-color="#17b8a6"/></linearGradient>
+<linearGradient id="c3L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f8f86"/><stop offset="1" stop-color="#0a6a66"/></linearGradient>
+<linearGradient id="c3R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14a89c"/><stop offset="1" stop-color="#0c7d76"/></linearGradient>
+<linearGradient id="c4T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb0bb"/><stop offset="1" stop-color="#ff4d6d"/></linearGradient>
+<linearGradient id="c4L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b02a44"/><stop offset="1" stop-color="#851d33"/></linearGradient>
+<linearGradient id="c4R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d93a58"/><stop offset="1" stop-color="#a32540"/></linearGradient>
+<linearGradient id="c5T" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c7d6ee"/><stop offset="1" stop-color="#8094bd"/></linearGradient>
+<linearGradient id="c5L" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4d5f88"/><stop offset="1" stop-color="#3a4a6e"/></linearGradient>
+<linearGradient id="c5R" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64779f"/><stop offset="1" stop-color="#4a5b82"/></linearGradient>
 </defs>
-<rect width="1400" height="920" fill="#0d2a4a"/>
-<line x1="0" y1="0" x2="0" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="20" y1="0" x2="20" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="40" y1="0" x2="40" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="60" y1="0" x2="60" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="80" y1="0" x2="80" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="100" y1="0" x2="100" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="120" y1="0" x2="120" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="140" y1="0" x2="140" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="160" y1="0" x2="160" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="180" y1="0" x2="180" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="200" y1="0" x2="200" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="220" y1="0" x2="220" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="240" y1="0" x2="240" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="260" y1="0" x2="260" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="280" y1="0" x2="280" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="300" y1="0" x2="300" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="320" y1="0" x2="320" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="340" y1="0" x2="340" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="360" y1="0" x2="360" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="380" y1="0" x2="380" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="400" y1="0" x2="400" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="420" y1="0" x2="420" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="440" y1="0" x2="440" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="460" y1="0" x2="460" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="480" y1="0" x2="480" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="500" y1="0" x2="500" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="520" y1="0" x2="520" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="540" y1="0" x2="540" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="560" y1="0" x2="560" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="580" y1="0" x2="580" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="600" y1="0" x2="600" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="620" y1="0" x2="620" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="640" y1="0" x2="640" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="660" y1="0" x2="660" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="680" y1="0" x2="680" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="700" y1="0" x2="700" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="720" y1="0" x2="720" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="740" y1="0" x2="740" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="760" y1="0" x2="760" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="780" y1="0" x2="780" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="800" y1="0" x2="800" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="820" y1="0" x2="820" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="840" y1="0" x2="840" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="860" y1="0" x2="860" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="880" y1="0" x2="880" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="900" y1="0" x2="900" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="920" y1="0" x2="920" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="940" y1="0" x2="940" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="960" y1="0" x2="960" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="980" y1="0" x2="980" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1000" y1="0" x2="1000" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="1020" y1="0" x2="1020" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1040" y1="0" x2="1040" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1060" y1="0" x2="1060" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1080" y1="0" x2="1080" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1100" y1="0" x2="1100" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="1120" y1="0" x2="1120" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1140" y1="0" x2="1140" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1160" y1="0" x2="1160" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1180" y1="0" x2="1180" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1200" y1="0" x2="1200" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="1220" y1="0" x2="1220" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1240" y1="0" x2="1240" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1260" y1="0" x2="1260" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1280" y1="0" x2="1280" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1300" y1="0" x2="1300" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="1320" y1="0" x2="1320" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1340" y1="0" x2="1340" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1360" y1="0" x2="1360" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1380" y1="0" x2="1380" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<line x1="1400" y1="0" x2="1400" y2="920" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="0" x2="1400" y2="0" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="20" x2="1400" y2="20" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="40" x2="1400" y2="40" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="60" x2="1400" y2="60" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="80" x2="1400" y2="80" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="100" x2="1400" y2="100" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="120" x2="1400" y2="120" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="140" x2="1400" y2="140" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="160" x2="1400" y2="160" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="180" x2="1400" y2="180" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="200" x2="1400" y2="200" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="220" x2="1400" y2="220" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="240" x2="1400" y2="240" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="260" x2="1400" y2="260" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="280" x2="1400" y2="280" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="300" x2="1400" y2="300" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="320" x2="1400" y2="320" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="340" x2="1400" y2="340" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="360" x2="1400" y2="360" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="380" x2="1400" y2="380" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="400" x2="1400" y2="400" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="420" x2="1400" y2="420" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="440" x2="1400" y2="440" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="460" x2="1400" y2="460" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="480" x2="1400" y2="480" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="500" x2="1400" y2="500" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="520" x2="1400" y2="520" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="540" x2="1400" y2="540" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="560" x2="1400" y2="560" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="580" x2="1400" y2="580" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="600" x2="1400" y2="600" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="620" x2="1400" y2="620" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="640" x2="1400" y2="640" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="660" x2="1400" y2="660" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="680" x2="1400" y2="680" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="700" x2="1400" y2="700" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="720" x2="1400" y2="720" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="740" x2="1400" y2="740" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="760" x2="1400" y2="760" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="780" x2="1400" y2="780" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="800" x2="1400" y2="800" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="820" x2="1400" y2="820" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="840" x2="1400" y2="840" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="860" x2="1400" y2="860" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="880" x2="1400" y2="880" stroke="#16375c" stroke-width="0.5"/>
-<line x1="0" y1="900" x2="1400" y2="900" stroke="#1d4470" stroke-width="0.8"/>
-<line x1="0" y1="920" x2="1400" y2="920" stroke="#16375c" stroke-width="0.5"/>
-<rect x="12" y="12" width="1376" height="896" fill="none" stroke="#d6e9ff" stroke-width="2"/>
-<rect x="18" y="18" width="1364" height="884" fill="none" stroke="#d6e9ff" stroke-width="0.6"/>
-<rect x="952" y="828" width="430" height="74" fill="#0d2a4a" stroke="#d6e9ff" stroke-width="1.2"/>
+<rect width="1400" height="920" rx="18" fill="url(#bg)"/><ellipse cx="420" cy="506" rx="490" ry="368" fill="url(#blob)"/><ellipse cx="1120" cy="276" rx="350" ry="276" fill="url(#blob2)"/><rect width="1400" height="920" rx="18" fill="url(#grid)"/><rect x=".5" y=".5" width="1399" height="919" rx="18" fill="none" stroke="#9ec1ff" stroke-opacity=".16"/>
+<rect x="952" y="828" width="430" height="74" fill="#0b1430" stroke="#d6e9ff" stroke-width="1.2" rx="10" stroke-opacity=".35" fill-opacity=".8"/>
 <line x1="952" y1="854" x2="1382" y2="854" stroke="#d6e9ff" stroke-width="0.8"/>
 <line x1="1252" y1="854" x2="1252" y2="902" stroke="#d6e9ff" stroke-width="0.8"/>
 <line x1="1252" y1="878" x2="1382" y2="878" stroke="#d6e9ff" stroke-width="0.8"/>
@@ -141,77 +45,79 @@
 <text x="1262" y="870" font-size="11" fill="#d6e9ff">SHEET 1 OF 5</text>
 <text x="1262" y="894" font-size="11" fill="#d6e9ff">SCALE NTS</text>
 <text x="40.0" y="56.0" font-size="13" fill="#8fb3d9" text-anchor="start" font-weight="normal">FIG. 1</text>
-<text x="40.0" y="80.0" font-size="15" fill="#d6e9ff" text-anchor="start" font-weight="bold">Each layer works on its own; higher layers add evidence.</text>
-<polygon points="68.1,595.0 414.5,795.0 414.5,779.0 68.1,579.0" fill="#d6e9ff" fill-opacity="0.05500000000000001" stroke="#d6e9ff" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="596.4,690.0 414.5,795.0 414.5,779.0 596.4,674.0" fill="#d6e9ff" fill-opacity="0.09000000000000001" stroke="#d6e9ff" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="250.0,474.0 596.4,674.0 414.5,779.0 68.1,579.0" fill="#d6e9ff" fill-opacity="0.13" stroke="#d6e9ff" stroke-width="1.3" stroke-linejoin="round"/>
+<text x="40.0" y="84.0" font-size="19" fill="url(#title)" text-anchor="start" font-weight="bold" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">Each layer works on its own; higher layers add evidence.</text>
+<polygon points="68.1,595.0 414.5,795.0 414.5,779.0 68.1,579.0" fill="url(#c0L)" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" stroke-opacity=".95" fill-opacity=".6"/>
+<polygon points="596.4,690.0 414.5,795.0 414.5,779.0 596.4,674.0" fill="url(#c0R)" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" stroke-opacity=".95" fill-opacity=".6"/>
+<polygon points="250.0,474.0 596.4,674.0 414.5,779.0 68.1,579.0" fill="url(#c0T)" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" stroke-opacity=".95" fill-opacity=".42"/>
 <text transform="matrix(0.8660,0.5000,0,1,75.1,595.0)" font-size="12" fill="#d6e9ff" font-weight="bold">LINUX NODE</text>
-<polygon points="201.5,522.0 279.4,567.0 279.4,545.0 201.5,500.0" fill="#8fb3d9" fill-opacity="0.12100000000000001" stroke="#8fb3d9" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="324.5,541.0 279.4,567.0 279.4,545.0 324.5,519.0" fill="#8fb3d9" fill-opacity="0.198" stroke="#8fb3d9" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="246.5,474.0 324.5,519.0 279.4,545.0 201.5,500.0" fill="#8fb3d9" fill-opacity="0.28600000000000003" stroke="#8fb3d9" stroke-width="1.3" stroke-linejoin="round"/>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,225.8,492.0)" font-size="11" fill="#8fb3d9" font-weight="bold">CRI socket</text>
-<polygon points="296.8,577.0 383.4,627.0 383.4,605.0 296.8,555.0" fill="#5cc8ff" fill-opacity="0.12100000000000001" stroke="#5cc8ff" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="428.4,601.0 383.4,627.0 383.4,605.0 428.4,579.0" fill="#5cc8ff" fill-opacity="0.198" stroke="#5cc8ff" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="341.8,529.0 428.4,579.0 383.4,605.0 296.8,555.0" fill="#5cc8ff" fill-opacity="0.28600000000000003" stroke="#5cc8ff" stroke-width="1.3" stroke-linejoin="round"/>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,321.0,547.0)" font-size="11" fill="#5cc8ff" font-weight="bold">/proc</text>
-<polygon points="396.4,634.5 517.6,704.5 517.6,682.5 396.4,612.5" fill="#ffb454" fill-opacity="0.12100000000000001" stroke="#ffb454" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="562.6,678.5 517.6,704.5 517.6,682.5 562.6,656.5" fill="#ffb454" fill-opacity="0.198" stroke="#ffb454" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="441.4,586.5 562.6,656.5 517.6,682.5 396.4,612.5" fill="#ffb454" fill-opacity="0.28600000000000003" stroke="#ffb454" stroke-width="1.3" stroke-linejoin="round"/>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,420.6,604.5)" font-size="11" fill="#ffb454" font-weight="bold">security_file_open</text>
-<polygon points="97.6,582.0 409.3,762.0 409.3,744.0 97.6,564.0" fill="#7ee2a0" fill-opacity="0.08800000000000001" stroke="#7ee2a0" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="492.5,714.0 409.3,762.0 409.3,744.0 492.5,696.0" fill="#7ee2a0" fill-opacity="0.14400000000000002" stroke="#7ee2a0" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="180.7,516.0 492.5,696.0 409.3,744.0 97.6,564.0" fill="#7ee2a0" fill-opacity="0.20800000000000002" stroke="#7ee2a0" stroke-width="1.3" stroke-linejoin="round"/>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,166.9,534.0)" font-size="13" fill="#7ee2a0" font-weight="bold">CONTAINER</text>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,146.1,546.0)" font-size="10" fill="#d6e9ff" font-weight="normal">app process · fd 3 -&gt; /etc/secret/password</text>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,128.8,556.0)" font-size="10" fill="#d6e9ff" font-weight="normal">volume /etc/secret   TLS :443</text>
-<line x1="362.6" y1="485.0" x2="362.6" y2="565.0" stroke="#5cc8ff" stroke-width="1.4" stroke-opacity="1" stroke-dasharray="5 4" marker-end="url(#ac)"/>
-<polygon points="68.1,475.0 414.5,675.0 414.5,665.0 68.1,465.0" fill="#5cc8ff" fill-opacity="0.11000000000000001" stroke="#5cc8ff" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="596.4,570.0 414.5,675.0 414.5,665.0 596.4,560.0" fill="#5cc8ff" fill-opacity="0.18000000000000002" stroke="#5cc8ff" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="250.0,360.0 596.4,560.0 414.5,665.0 68.1,465.0" fill="#5cc8ff" fill-opacity="0.26" stroke="#5cc8ff" stroke-width="1.3" stroke-linejoin="round"/>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,232.7,384.0)" font-size="15" fill="#5cc8ff" font-weight="bold">LAYER 0 · PROCFS SCAN</text>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,211.9,396.0)" font-size="11" fill="#d6e9ff" font-weight="normal">kubestale scan · no eBPF</text>
-<line x1="479.5" y1="432.5" x2="479.5" y2="632.5" stroke="#ffb454" stroke-width="1.4" stroke-opacity="1" stroke-dasharray="5 4" marker-end="url(#aa)"/>
-<polygon points="68.1,355.0 414.5,555.0 414.5,545.0 68.1,345.0" fill="#ffb454" fill-opacity="0.11000000000000001" stroke="#ffb454" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="596.4,450.0 414.5,555.0 414.5,545.0 596.4,440.0" fill="#ffb454" fill-opacity="0.18000000000000002" stroke="#ffb454" stroke-width="1.3" stroke-linejoin="round"/>
-<polygon points="250.0,240.0 596.4,440.0 414.5,545.0 68.1,345.0" fill="#ffb454" fill-opacity="0.26" stroke="#ffb454" stroke-width="1.3" stroke-linejoin="round"/>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,232.7,264.0)" font-size="15" fill="#ffb454" font-weight="bold">LAYER 1 · eBPF OPEN TRACING</text>
-<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,211.9,276.0)" font-size="11" fill="#d6e9ff" font-weight="normal">kubestale check · BTF + fexit</text>
+<polygon points="201.5,522.0 279.4,567.0 279.4,545.0 201.5,500.0" fill="url(#c5L)" stroke="#e2ebfa" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<polygon points="324.5,541.0 279.4,567.0 279.4,545.0 324.5,519.0" fill="url(#c5R)" stroke="#e2ebfa" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<polygon points="246.5,474.0 324.5,519.0 279.4,545.0 201.5,500.0" fill="url(#c5T)" stroke="#e2ebfa" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,225.8,492.0)" font-size="11" fill="#121d38" font-weight="bold">CRI socket</text>
+<polygon points="296.8,577.0 383.4,627.0 383.4,605.0 296.8,555.0" fill="url(#c1L)" stroke="#c4e6ff" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<polygon points="428.4,601.0 383.4,627.0 383.4,605.0 428.4,579.0" fill="url(#c1R)" stroke="#c4e6ff" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<polygon points="341.8,529.0 428.4,579.0 383.4,605.0 296.8,555.0" fill="url(#c1T)" stroke="#c4e6ff" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,321.0,547.0)" font-size="11" fill="#071a45" font-weight="bold">/proc</text>
+<polygon points="396.4,634.5 517.6,704.5 517.6,682.5 396.4,612.5" fill="url(#c2L)" stroke="#ffe7a8" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<polygon points="562.6,678.5 517.6,704.5 517.6,682.5 562.6,656.5" fill="url(#c2R)" stroke="#ffe7a8" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<polygon points="441.4,586.5 562.6,656.5 517.6,682.5 396.4,612.5" fill="url(#c2T)" stroke="#ffe7a8" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,420.6,604.5)" font-size="11" fill="#3d2300" font-weight="bold">security_file_open</text>
+<polygon points="97.6,582.0 409.3,762.0 409.3,744.0 97.6,564.0" fill="url(#c3L)" stroke="#b5fff0" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<polygon points="492.5,714.0 409.3,762.0 409.3,744.0 492.5,696.0" fill="url(#c3R)" stroke="#b5fff0" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<polygon points="180.7,516.0 492.5,696.0 409.3,744.0 97.6,564.0" fill="url(#c3T)" stroke="#b5fff0" stroke-width="1" stroke-linejoin="round" stroke-opacity=".65"/>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,166.9,534.0)" font-size="13" fill="#03302c" font-weight="bold">CONTAINER</text>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,146.1,546.0)" font-size="10" fill="#03302c" font-weight="normal" fill-opacity=".8">app process · fd 3 -&gt; /etc/secret/password</text>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,128.8,556.0)" font-size="10" fill="#03302c" font-weight="normal" fill-opacity=".8">volume /etc/secret   TLS :443</text>
+<line x1="362.6" y1="485.0" x2="362.6" y2="565.0" stroke="#7cc4ff" stroke-width="1.4" stroke-opacity="1" stroke-dasharray="5 4" marker-end="url(#ac)"/>
+<polygon points="68.1,475.0 414.5,675.0 414.5,665.0 68.1,465.0" fill="url(#c1L)" stroke="#c4e6ff" stroke-width="1" stroke-linejoin="round" stroke-opacity=".95" fill-opacity=".6"/>
+<polygon points="596.4,570.0 414.5,675.0 414.5,665.0 596.4,560.0" fill="url(#c1R)" stroke="#c4e6ff" stroke-width="1" stroke-linejoin="round" stroke-opacity=".95" fill-opacity=".6"/>
+<polygon points="250.0,360.0 596.4,560.0 414.5,665.0 68.1,465.0" fill="url(#c1T)" stroke="#c4e6ff" stroke-width="1" stroke-linejoin="round" stroke-opacity=".95" fill-opacity=".42"/>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,232.7,384.0)" font-size="15" fill="#c4e6ff" font-weight="bold">LAYER 0 · PROCFS SCAN</text>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,211.9,396.0)" font-size="11" fill="#c4e6ff" font-weight="normal" fill-opacity=".8">kubestale scan · no eBPF</text>
+<line x1="479.5" y1="432.5" x2="479.5" y2="632.5" stroke="#ffc04d" stroke-width="1.4" stroke-opacity="1" stroke-dasharray="5 4" marker-end="url(#aa)"/>
+<polygon points="68.1,355.0 414.5,555.0 414.5,545.0 68.1,345.0" fill="url(#c2L)" stroke="#ffe7a8" stroke-width="1" stroke-linejoin="round" stroke-opacity=".95" fill-opacity=".6"/>
+<polygon points="596.4,450.0 414.5,555.0 414.5,545.0 596.4,440.0" fill="url(#c2R)" stroke="#ffe7a8" stroke-width="1" stroke-linejoin="round" stroke-opacity=".95" fill-opacity=".6"/>
+<polygon points="250.0,240.0 596.4,440.0 414.5,545.0 68.1,345.0" fill="url(#c2T)" stroke="#ffe7a8" stroke-width="1" stroke-linejoin="round" stroke-opacity=".95" fill-opacity=".42"/>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,232.7,264.0)" font-size="15" fill="#ffe7a8" font-weight="bold">LAYER 1 · eBPF OPEN TRACING</text>
+<text transform="matrix(0.8660,0.5000,-0.8660,0.5000,211.9,276.0)" font-size="11" fill="#ffe7a8" font-weight="normal" fill-opacity=".8">kubestale check · BTF + fexit</text>
 <line x1="397.2" y1="385.0" x2="397.2" y2="709.0" stroke="#8fb3d9" stroke-width="1.4" stroke-opacity="1" stroke-dasharray="2 5" marker-end="url(#ad)"/>
-<polygon points="68.1,235.0 414.5,435.0 414.5,425.0 68.1,225.0" fill="#8fb3d9" fill-opacity="0.033" stroke="#8fb3d9" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 5"/>
-<polygon points="596.4,330.0 414.5,435.0 414.5,425.0 596.4,320.0" fill="#8fb3d9" fill-opacity="0.054" stroke="#8fb3d9" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 5"/>
-<polygon points="250.0,120.0 596.4,320.0 414.5,425.0 68.1,225.0" fill="#8fb3d9" fill-opacity="0.078" stroke="#8fb3d9" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 5"/>
+<polygon points="68.1,235.0 414.5,435.0 414.5,425.0 68.1,225.0" fill="#8fb3d9" fill-opacity="0.059" stroke="#8fb3d9" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 5" stroke-opacity=".8"/>
+<polygon points="596.4,330.0 414.5,435.0 414.5,425.0 596.4,320.0" fill="#8fb3d9" fill-opacity="0.097" stroke="#8fb3d9" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 5" stroke-opacity=".8"/>
+<polygon points="250.0,120.0 596.4,320.0 414.5,425.0 68.1,225.0" fill="#8fb3d9" fill-opacity="0.140" stroke="#8fb3d9" stroke-width="1.3" stroke-linejoin="round" stroke-dasharray="6 5" stroke-opacity=".8"/>
 <text transform="matrix(0.8660,0.5000,-0.8660,0.5000,232.7,144.0)" font-size="15" fill="#8fb3d9" font-weight="bold">LAYER 2 · TLS PROBE</text>
 <text transform="matrix(0.8660,0.5000,-0.8660,0.5000,211.9,156.0)" font-size="11" fill="#d6e9ff" font-weight="normal">planned · no privileges</text>
-<circle cx="596.4" cy="320.0" r="3" fill="#8fb3d9"/>
+<circle cx="596.4" cy="320.0" r="3" fill="#8fb3d9" filter="url(#glow)"/>
 <path d="M596.4,320.0 L702.0,130.0 L716.0,130.0" fill="none" stroke="#8fb3d9" stroke-width="1"/>
 <text x="720.0" y="134.6" font-size="13" fill="#8fb3d9" text-anchor="start" font-weight="bold">LAYER 2 · TLS PROBE (planned)</text>
 <text x="720.0" y="153.4" font-size="13" fill="#8fb3d9" text-anchor="start" font-weight="normal">Connects to the container's port and compares the</text>
 <text x="720.0" y="172.2" font-size="13" fill="#8fb3d9" text-anchor="start" font-weight="normal">served certificate's serial with the new revision's.</text>
 <text x="720.0" y="191.1" font-size="13" fill="#8fb3d9" text-anchor="start" font-weight="normal">The only layer that shows the value is in use.</text>
-<circle cx="596.4" cy="440.0" r="3" fill="#ffb454"/>
-<path d="M596.4,440.0 L702.0,270.0 L716.0,270.0" fill="none" stroke="#ffb454" stroke-width="1"/>
-<text x="720.0" y="274.6" font-size="13" fill="#ffb454" text-anchor="start" font-weight="bold">LAYER 1 · eBPF OPEN TRACING   kubestale check</text>
-<text x="720.0" y="293.4" font-size="13" fill="#ffb454" text-anchor="start" font-weight="normal">fexit program on the LSM hook security_file_open,</text>
-<text x="720.0" y="312.2" font-size="13" fill="#ffb454" text-anchor="start" font-weight="normal">filtered in the kernel by volume, container and lineage.</text>
+<circle cx="596.4" cy="440.0" r="3" fill="#ffc04d" filter="url(#glow)"/>
+<path d="M596.4,440.0 L702.0,270.0 L716.0,270.0" fill="none" stroke="#ffc04d" stroke-width="1"/>
+<text x="720.0" y="274.6" font-size="13" fill="#ffc04d" text-anchor="start" font-weight="bold">LAYER 1 · eBPF OPEN TRACING   kubestale check</text>
+<text x="720.0" y="293.4" font-size="13" fill="#ffc04d" text-anchor="start" font-weight="normal">fexit program on the LSM hook security_file_open,</text>
+<text x="720.0" y="312.2" font-size="13" fill="#ffc04d" text-anchor="start" font-weight="normal">filtered in the kernel by volume, container and lineage.</text>
 <text x="720.0" y="331.1" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">Answers  which process opened the new revision, and when</text>
 <text x="720.0" y="349.9" font-size="13" fill="#8fb3d9" text-anchor="start" font-weight="normal">Needs    Layer 0's, plus BTF, fexit, CAP_BPF, CAP_PERFMON</text>
 <text x="720.0" y="368.8" font-size="13" fill="#8fb3d9" text-anchor="start" font-weight="normal">         (in practice CAP_SYS_ADMIN), Linux 5.8+</text>
 <text x="720.0" y="387.6" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">Verdicts OPENED_NEW_REVISION · NOT_OPENED_WITHIN_WINDOW</text>
 <text x="720.0" y="406.5" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">         NO_CHANGE</text>
-<circle cx="596.4" cy="560.0" r="3" fill="#5cc8ff"/>
-<path d="M596.4,560.0 L702.0,470.0 L716.0,470.0" fill="none" stroke="#5cc8ff" stroke-width="1"/>
-<text x="720.0" y="474.6" font-size="13" fill="#5cc8ff" text-anchor="start" font-weight="bold">LAYER 0 · PROCFS SCAN   kubestale scan</text>
-<text x="720.0" y="493.4" font-size="13" fill="#5cc8ff" text-anchor="start" font-weight="normal">Reads mountinfo and /proc/&lt;pid&gt;/fd of the processes</text>
-<text x="720.0" y="512.2" font-size="13" fill="#5cc8ff" text-anchor="start" font-weight="normal">in the container's mount namespace. Works after the fact.</text>
+<circle cx="596.4" cy="560.0" r="3" fill="#7cc4ff" filter="url(#glow)"/>
+<path d="M596.4,560.0 L702.0,470.0 L716.0,470.0" fill="none" stroke="#7cc4ff" stroke-width="1"/>
+<text x="720.0" y="474.6" font-size="13" fill="#7cc4ff" text-anchor="start" font-weight="bold">LAYER 0 · PROCFS SCAN   kubestale scan</text>
+<text x="720.0" y="493.4" font-size="13" fill="#7cc4ff" text-anchor="start" font-weight="normal">Reads mountinfo and /proc/&lt;pid&gt;/fd of the processes</text>
+<text x="720.0" y="512.2" font-size="13" fill="#7cc4ff" text-anchor="start" font-weight="normal">in the container's mount namespace. Works after the fact.</text>
 <text x="720.0" y="531.1" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">Answers  who still holds a deleted revision open</text>
 <text x="720.0" y="550.0" font-size="13" fill="#8fb3d9" text-anchor="start" font-weight="normal">Needs    Linux, hostPID, CAP_SYS_PTRACE</text>
 <text x="720.0" y="568.8" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">Verdicts HOLDS_OLD_REVISION · NO_OLD_REVISION_HELD</text>
 <text x="720.0" y="587.6" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">         NOT_UPDATABLE (subPath or immutable)</text>
-<circle cx="596.4" cy="674.0" r="3" fill="#d6e9ff"/>
+<circle cx="596.4" cy="674.0" r="3" fill="#d6e9ff" filter="url(#glow)"/>
 <path d="M596.4,674.0 L702.0,670.0 L716.0,670.0" fill="none" stroke="#d6e9ff" stroke-width="1"/>
 <text x="720.0" y="674.5" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="bold">NODE · what kubestale reads</text>
 <text x="720.0" y="693.4" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">CRI socket      container's init PID, mounts, restarts</text>
 <text x="720.0" y="712.2" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">/proc           fd tables, mountinfo, namespaces</text>
 <text x="720.0" y="731.1" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">LSM hook        opens on the node</text>
 <text x="720.0" y="749.9" font-size="13" fill="#d6e9ff" text-anchor="start" font-weight="normal">pod volume      the kubelet's ..data revisions</text>
+<path class="comet" d="M596.4,440.0 L702.0,270.0 L716.0,270.0" pathLength="100" stroke="#ffc04d" stroke-width="3" stroke-linecap="round" filter="url(#glow)" style="animation-delay:-0.0s"/>
+<path class="comet" d="M596.4,560.0 L702.0,470.0 L716.0,470.0" pathLength="100" stroke="#7cc4ff" stroke-width="3" stroke-linecap="round" filter="url(#glow)" style="animation-delay:-0.7s"/>
 </svg>
