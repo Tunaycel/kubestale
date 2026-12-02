@@ -176,12 +176,18 @@ declare -A check_desc check_want check_exit
 # the container through the CRI by pod name; VOLFLAG is --mount, --secret or
 # --configmap.
 arm() {
-	local id=$1 name="check-${1,,}"
-	check_desc[$id]=$2 check_want[$id]=$7 check_exit[$id]=$8
-	launch "$name" "$L1_CAPS" check -n "$NS" --pod "$3" "$4" "$5" --key "$6" --wait "${TIMEOUT}s" --window "${WINDOW}s"
+	arm_target "$1" "$2" "$7" "$8" "$3 $4 $5 key $6" -n "$NS" --pod "$3" "$4" "$5" --key "$6"
+}
+
+# arm_target ID DESC VERDICT EXIT WHAT TARGET... arms a check on any target.
+arm_target() {
+	local id=$1 name="check-${1,,}" what=$5
+	check_desc[$id]=$2 check_want[$id]=$3 check_exit[$id]=$4
+	shift 5
+	launch "$name" "$L1_CAPS" check "$@" --wait "${TIMEOUT}s" --window "${WINDOW}s"
 	for _ in $(seq 60); do
 		if k -n "$NS" logs "$name" 2>/dev/null | grep -q 'armed on'; then
-			log "$id armed on $3 $4 $5 key $6"
+			log "$id armed on $what"
 			return
 		fi
 		case $(k -n "$NS" get pod "$name" -o jsonpath='{.status.phase}') in Succeeded | Failed) break ;; esac
@@ -261,6 +267,9 @@ arm E17 "app rereads a disk-backed ConfigMap" cfg-rereader --configmap app-confi
 arm E24 "key projected under another path by items" renamed --secret app-secret password OPENED_NEW_REVISION 0
 arm E25 "second check on the same container at once (with E13)" rereader --mount /etc/secret password OPENED_NEW_REVISION 0
 arm E26 "shareProcessNamespace: reader reparented to pause" shared-pidns --secret app-secret password OPENED_NEW_REVISION 0
+# E31: the same reader, but with --pid no CRI names the pause process, so its
+# opens are not counted (the cost of --pid that README.md states).
+arm_target E31 "shareProcessNamespace with --pid: reparented reader not counted" NOT_OPENED_WITHIN_WINDOW 1 	"shared-pidns by --pid" --pid "$(host_pid shared-pidns)" --mount /etc/secret --key password
 arm E27 "container restarts during the check" restarter --secret app-secret password INCONCLUSIVE 3
 arm E28 "another source of a projected volume rotates" projected-mixed --secret side-secret token NO_CHANGE 3
 
@@ -320,7 +329,7 @@ fi
 
 # --- Layer 1 results -----------------------------------------------------------
 
-for id in E13 E14 E15 E16 E17 E24 E25 E26 E27 E28; do settle "$id"; done
+for id in E13 E14 E15 E16 E17 E24 E25 E26 E31 E27 E28; do settle "$id"; done
 collect check-e24 1
 if ! grep -q '"key": "db/pass"' <<<"$SCAN_REPORT"; then
 	fail E24 "the key was not mapped to its items path db/pass"

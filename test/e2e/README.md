@@ -16,7 +16,7 @@ KEEP=1 make e2e     # keep the cluster for inspection
 
 | File | Content |
 |---|---|
-| `run.sh` | cluster setup, image build and load, scenarios E01–E30, summary |
+| `run.sh` | cluster setup, image build and load, scenarios E01–E31, summary |
 | `manifests/workloads.yaml` | Secrets (one immutable), a ConfigMap, the pods that read them in different ways, and kubestale's ServiceAccounts |
 
 The scenarios and their results are listed in
