@@ -278,18 +278,21 @@ tests also run on a cgroup v1 VM in CI.
 
 kubestale calls three read-only CRI methods (`ListContainers`, `ContainerStatus`,
 `PodSandboxStatus`), but the socket does not limit a client to those. Whoever can connect to it
-can use the whole CRI: create, start, stop and exec into any container on the node. Treat it as
-root on the node. Mounting the socket with `readOnly: true` does not change this: a read-only
-mount does not stop a process from connecting to a socket on it.
+can use the whole CRI: create, start, stop and exec into any container on the node, and through
+a privileged container it gets root on the node. Mounting the socket with `readOnly: true` does
+not change this: a read-only mount does not stop a process from connecting to a socket on it.
 
 Measured on a kind node with containerd: a pod running as UID 0 with every capability dropped,
 not privileged, and with the socket mounted read-only (as the end-to-end tests mount it) listed
-34 containers, ran `id` as root inside another pod's container and stopped that container.
-Starting a privileged container through it was not tried.
+34 containers, ran `id` as root inside another pod's container and stopped that container. In a
+second run a pod with the same settings started a privileged container with the node's PID namespace through the
+socket; that container entered the mount namespace of the node's PID 1 as root, read
+`/etc/kubernetes/pki` and `/etc/shadow`, and wrote to `/root`. The kubelet removed the sandbox it
+did not know a few seconds later, after the commands had run.
 
 Every kubestale pod is already a node administrator's tool: it runs as root with `hostPID` and
 `CAP_SYS_PTRACE`, and a check adds the broad Layer 1 capabilities. The socket adds control of
-every container on top of that. So, with or without the socket:
+every container, and root on the node, on top of that. So, with or without the socket:
 
 - Do not leave it running. Start it for one scan or check and delete it.
 - Limit who can create it, `exec` into it or change its image, as you would for any pod that

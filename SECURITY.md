@@ -20,8 +20,8 @@ best-effort basis; there is no guaranteed response time.
 Every kubestale pod runs as root with `hostPID` and added capabilities. Run it only for the length
 of a scan or check, and restrict who can create it, `exec` into it or change its image. A pod that
 resolves targets with `-n`/`--pod` also mounts the container runtime's CRI socket, which gives
-control of every container on the node; a read-only mount does not limit it. `--pid` needs no
-socket but loses some checks. See
+control of every container on the node and, through a privileged container, root on the node; a
+read-only mount does not limit it. `--pid` needs no socket but loses some checks. See
 [The CRI socket controls every container on the node](README.md#the-cri-socket-controls-every-container-on-the-node).
 
 ## Supported versions

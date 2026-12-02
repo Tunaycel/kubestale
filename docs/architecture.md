@@ -294,10 +294,11 @@ Metrics (agent): `kubestale_old_revision_held{namespace,pod,container,volume}` a
   `ContainerStatus` and `PodSandboxStatus`, but the socket accepts every CRI call from any client
   that connects, and a read-only mount does not stop a connect. Measured on kind with containerd:
   a pod with every capability dropped and the socket mounted read-only listed the node's
-  containers, ran a command as root in another pod's container and stopped it. Every kubestale pod
+  containers, ran a command as root in another pod's container and stopped it, and started a
+  privileged container that entered the node's mount namespace as root. Every kubestale pod
   is a node administrator's tool, run for one scan or check; the socket adds control of every
-  container. `--pid` needs no socket but gives up what the CRI and the pod spec provide (README,
-  "The CRI socket controls every container on the node").
+  container and root on the node. `--pid` needs no socket but gives up what the CRI and the pod
+  spec provide (README, "The CRI socket controls every container on the node").
 
 Measured with `hack/verify-bpf.sh` while no volume is watched: on Linux 6.6 the verifier processes
 6059 instructions (64-byte stack) and the program adds about 139 ns per `open` system-wide; on
