@@ -1,4 +1,13 @@
-# kubestale
+<h1 align="center">
+  <img src="docs/images/kubestale-hero.svg" alt="kubestale" width="100%">
+</h1>
+
+<p align="center">
+  <a href="https://github.com/Tunaycel/kubestale/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Tunaycel/kubestale/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Tunaycel/kubestale/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Tunaycel/kubestale?color=7cc4ff"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-9b8cff"></a>
+  <a href="go.mod"><img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/Tunaycel/kubestale?color=5ff2c4"></a>
+</p>
 
 > Status: pre-alpha. Releases start with v0.2.0.
 
