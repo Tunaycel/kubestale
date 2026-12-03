@@ -238,9 +238,9 @@ kubestale needs the container's init process and the path the volume is mounted 
 Each release publishes a container image and static Linux binaries:
 
 ```bash
-docker pull ghcr.io/tunaycel/kubestale:v0.2.1          # linux/amd64, linux/arm64
-curl -fsSLO https://github.com/Tunaycel/kubestale/releases/download/v0.2.1/kubestale-linux-amd64
-curl -fsSLO https://github.com/Tunaycel/kubestale/releases/download/v0.2.1/SHA256SUMS
+docker pull ghcr.io/tunaycel/kubestale:v0.2.2          # linux/amd64, linux/arm64
+curl -fsSLO https://github.com/Tunaycel/kubestale/releases/download/v0.2.2/kubestale-linux-amd64
+curl -fsSLO https://github.com/Tunaycel/kubestale/releases/download/v0.2.2/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
