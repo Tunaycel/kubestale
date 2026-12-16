@@ -136,10 +136,23 @@ The device is read from `/proc/<pid>/mountinfo` (field 3, `major:minor`), which 
 `sb->s_dev`. No conversion from `stat()`'s `st_dev` is needed, and btrfs subvolumes do not
 mislead it.
 
-### Layer 2: behaviour probes (later)
+### Layer 2: TLS probe
 
-For TLS Secrets, connect to the container's port and compare the served certificate's serial with
-the one in the current revision. This is the only layer that proves the value is in use.
+`kubestale probe` (`pkg/probe`) opens a new TLS connection to a pod's port, takes the leaf
+certificate the server presents and compares the SHA-256 of its DER with the one the caller gives
+(a PEM file or a fingerprint). It is the only layer that shows the value is in use, and it covers
+servers that present a copy of the Secret (an `emptyDir` copy is invisible to Layers 0 and 1).
+It reads no Secret and needs no privileges on the node.
+
+- No session cache: every attempt is a full handshake.
+- `InsecureSkipVerify` on purpose: the probe must see self-signed and expired certificates. The
+  fingerprint comparison is the whole check, not a substitute for TLS verification.
+- With `--wait`, attempts repeat every `--interval`; the sleep is cut at the deadline so the last
+  attempt runs when the wait ends. A run lasts at most the wait plus one per-attempt timeout.
+- Verdicts are decided in `internal/verdict` (`DecideProbe`): a match is `SERVES_EXPECTED_CERT`; a
+  mismatch is `SERVES_OTHER_CERT` only when the last attempt completed a handshake; a failed last
+  attempt or an interruption is `INCONCLUSIVE`.
+- Input holding a private key is refused before any PEM block is parsed.
 
 ## 4. Components
 
@@ -404,4 +417,4 @@ with an E-number run today in `test/e2e/run.sh`.
 2. **v0.2:** Layer 1 (`kubestale check`), CRI resolution, scenarios 1, 3–5, 8–12.
 3. **v0.3:** agent mode, Prometheus metrics, DaemonSet. A DaemonSet runs all the time, so its
    design must first settle how it reaches the CRI without the risk described in §6.
-4. **Later:** Layer 2 TLS probe.
+4. **Next:** Layer 2 TLS probe (`kubestale probe`), on the `feat/tls-probe` branch.

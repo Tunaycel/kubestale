@@ -28,7 +28,7 @@ Secrets Operator, Vault or cert-manager, and applications that claim to hot-relo
   - [Layer 0: procfs scan](#layer-0-procfs-scan)
   - [Layer 1: eBPF open tracing](#layer-1-ebpf-open-tracing)
   - [The check sequence](#the-check-sequence)
-  - [Layer 2: TLS probe (planned)](#layer-2-tls-probe-planned)
+  - [Layer 2: TLS probe](#layer-2-tls-probe)
 - [Finding the target](#finding-the-target)
 - [Install](#install)
 - [Usage](#usage)
@@ -100,7 +100,7 @@ Each layer works on its own. Higher layers add evidence; none is required by the
 |---|---|---|---|
 | 0: procfs scan | `kubestale scan` | Linux, `hostPID`, `CAP_SYS_PTRACE` | Which processes hold a deleted revision open |
 | 1: eBPF open tracing | `kubestale check` | Layer 0's needs, plus BTF, `fexit`, `CAP_BPF`, `CAP_PERFMON` (in practice `CAP_SYS_ADMIN`), Linux 5.8+ | Which process opened the current revision, and when |
-| 2: TLS probe | planned | network access | Whether the served certificate is the new one |
+| 2: TLS probe | `kubestale probe` | network access to the port | Whether the served certificate is the expected one |
 
 ### Layer 0: procfs scan
 
@@ -200,11 +200,45 @@ Several checks of the same volume and container in one process share one kernel 
 its own subscription and its own count of events it fell behind on, so one check's backlog never
 marks another's window.
 
-### Layer 2: TLS probe (planned)
+### Layer 2: TLS probe
 
-For TLS Secrets, connect to the container's port and compare the served certificate's serial with
-the one in the current revision. It is the only layer that shows the value is in use, and it needs
-no privileges on the node.
+Layers 0 and 1 show which file a process opened. Opening the new certificate does not mean the
+server presents it, and some servers serve a copy of the Secret that no volume watch can see.
+`kubestale probe` checks what clients actually get: it opens a new TLS connection, takes the leaf
+certificate the server presents and compares the SHA-256 of its DER with the one you expect.
+
+```sh
+kubestale probe --addr 10.244.0.25:9127 --expect-cert tls.crt --wait 2m
+kubestale probe --addr 10.244.0.25:9127 --expect-sha256 "$(openssl x509 -in tls.crt -noout -fingerprint -sha256)"
+```
+
+- **Input.** `--expect-cert` takes a PEM file; its first certificate is the expected one.
+  `--expect-sha256` takes a fingerprint as hex, with or without colons, as `openssl x509
+  -fingerprint -sha256` prints it. A file that holds a private key is refused (exit 2); the key
+  is never parsed or printed. kubestale needs no access to the Secret and no privileges on the
+  node.
+- **Verdicts.** `SERVES_EXPECTED_CERT` (exit 0), `SERVES_OTHER_CERT` (exit 1), `INCONCLUSIVE`
+  (exit 3). A mismatch is reported only when the last attempt completed a handshake: a server that
+  cannot be reached may be restarting with the new certificate. An interrupted probe is
+  `INCONCLUSIVE`.
+- **Waiting.** `--wait` retries every `--interval` and stops at the first match. The last attempt
+  runs when the wait ends, so a run lasts at most `--wait` plus one `--timeout`. The report gives
+  the attempts, the elapsed time and, on a match, when it came.
+- **Every connection is new.** No TLS session is resumed, so the server presents its certificate
+  on every attempt.
+
+Limits:
+
+- It is no substitute for normal TLS verification: the chain, the name and the validity dates are
+  not checked. The fingerprint comparison is the whole check.
+- Point `--addr` at one pod. Behind a Service or a name with several addresses each connection can
+  reach another pod, and one updated pod is enough for a match.
+- Only the leaf certificate is compared. A rotated intermediate with the same leaf is not seen.
+- A TLS 1.2 server that requires a client certificate ends the handshake before it completes, so
+  the result is `INCONCLUSIVE`. TLS 1.3 servers are not affected. (Found by reading the protocol,
+  not tested.)
+- It does not tell why the old certificate is served: whether the file was not updated, not
+  reread, or not reloaded. Layers 0 and 1 answer that for files in a volume.
 
 ## Finding the target
 

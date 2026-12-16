@@ -30,6 +30,13 @@ const (
 	Inconclusive Verdict = "INCONCLUSIVE"
 	// Unsupported: the node cannot run the requested layer.
 	Unsupported Verdict = "UNSUPPORTED"
+
+	// ServesExpectedCert: a new TLS connection was served the expected
+	// certificate (Layer 2).
+	ServesExpectedCert Verdict = "SERVES_EXPECTED_CERT"
+	// ServesOtherCert: the last new TLS connection completed and was served
+	// a certificate other than the expected one (Layer 2).
+	ServesOtherCert Verdict = "SERVES_OTHER_CERT"
 )
 
 // ExitCode maps a verdict to the CLI's exit code: 0 nothing stale was found,
@@ -37,9 +44,9 @@ const (
 // for usage and setup errors.
 func (v Verdict) ExitCode() int {
 	switch v {
-	case OpenedNewRevision, NoOldRevisionHeld:
+	case OpenedNewRevision, NoOldRevisionHeld, ServesExpectedCert:
 		return 0
-	case HoldsOldRevision, NotOpenedWithinWindow, NotUpdatable:
+	case HoldsOldRevision, NotOpenedWithinWindow, NotUpdatable, ServesOtherCert:
 		return 1
 	default:
 		return 3
