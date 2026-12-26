@@ -270,17 +270,14 @@ kubestale needs the container's init process and the path the volume is mounted 
 
 ## In the wild
 
-- **Listed in [awesome-k8s-security](https://github.com/magnologan/awesome-k8s-security)**
-  under Defending tools
-  ([magnologan/awesome-k8s-security#85](https://github.com/magnologan/awesome-k8s-security/pull/85),
-  merged on 2026-12-17).
-- **Used to test a Dex fix.** On kind, Dex v2.46.1 kept serving the old certificate after its TLS
-  Secret was rotated, and `check` reported `NOT_OPENED_WITHIN_WINDOW`. With the branch of
-  [dexidp/dex#5053](https://github.com/dexidp/dex/pull/5053), it reported `OPENED_NEW_REVISION`
-  for the `dex` process, and the new certificate was served without a restart. The results were
-  posted on the pull request
-  ([comment](https://github.com/dexidp/dex/pull/5053#issuecomment-7751349152)), which was merged
-  on 2026-12-22.
+<p align="center">
+  <img src="docs/images/in-the-wild.svg" alt="In the wild: listed in awesome-k8s-security under Defending tools, merged on 2026-12-17. Used to test the Dex TLS reload fix dexidp/dex#5053: v2.46.1 gave NOT_OPENED_WITHIN_WINDOW and served the old certificate, the fix branch gave OPENED_NEW_REVISION and served the new one with no restart; merged on 2026-12-22." width="100%">
+</p>
+
+| | Where | What happened |
+|---|---|---|
+| Listed | [magnologan/awesome-k8s-security#85](https://github.com/magnologan/awesome-k8s-security/pull/85) | Added under Defending tools; merged on 2026-12-17. |
+| Fix tested | [dexidp/dex#5053](https://github.com/dexidp/dex/pull/5053) | On kind, Dex v2.46.1 kept serving the old certificate after its TLS Secret was rotated (`NOT_OPENED_WITHIN_WINDOW`). The fix branch opened the new revision (`OPENED_NEW_REVISION`) and served the new certificate without a restart. [Results posted](https://github.com/dexidp/dex/pull/5053#issuecomment-7751349152); merged on 2026-12-22. |
 
 ## Install
 

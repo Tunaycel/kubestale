@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 560" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" role="img" aria-label="In the wild. Listed in awesome-k8s-security under Defending tools, merged on 2026-12-17. Used to test the Dex TLS reload fix, dexidp/dex#5053: Dex v2.46.1 gave NOT_OPENED_WITHIN_WINDOW and kept serving the old certificate; the fix branch gave OPENED_NEW_REVISION and served the new certificate with no restart. The pull request was merged on 2026-12-22.">
+<title>In the wild: listed in awesome-k8s-security; used to test the Dex TLS reload fix dexidp/dex#5053</title>
+<style>text{white-space:pre}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}.dot{animation:pulse 2.4s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.dot{animation:none}}</style>
+<defs>
+<radialGradient id="bg" cx="30%" cy="30%" r="90%"><stop offset="0" stop-color="#16294f"/><stop offset=".55" stop-color="#0a1530"/><stop offset="1" stop-color="#050a18"/></radialGradient>
+<radialGradient id="blob" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#4f8dff" stop-opacity=".18"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/></radialGradient>
+<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#122447"/><stop offset="1" stop-color="#0b1834"/></linearGradient>
+<clipPath id="frame"><rect width="1400" height="560" rx="22"/></clipPath>
+</defs>
+<rect width="1400" height="560" rx="22" fill="url(#bg)"/>
+<circle cx="1180" cy="90" r="260" fill="url(#blob)" clip-path="url(#frame)"/>
+
+<text x="60" y="78" font-size="34" font-weight="700" fill="#d6e9ff">In the wild</text>
+<text x="60" y="112" font-size="18" fill="#8fb3d9">Where kubestale has been picked up or put to work</text>
+
+<!-- card 1: listed -->
+<rect x="60" y="150" width="500" height="350" rx="16" fill="url(#card)" stroke="#2a4a7a" stroke-width="1.5"/>
+<rect x="88" y="178" width="110" height="32" rx="16" fill="#9b8cff" fill-opacity=".18" stroke="#9b8cff"/>
+<text x="143" y="200" font-size="16" font-weight="700" fill="#c9c0ff" text-anchor="middle">LISTED</text>
+<text x="88" y="262" font-size="26" font-weight="700" fill="#d6e9ff">awesome-k8s-security</text>
+<text x="88" y="296" font-size="18" fill="#8fb3d9">magnologan/awesome-k8s-security</text>
+<line x1="88" y1="326" x2="532" y2="326" stroke="#2a4a7a"/>
+<text x="88" y="366" font-size="17" fill="#8fb3d9">section</text>
+<text x="230" y="366" font-size="17" fill="#d6e9ff">Defending tools</text>
+<text x="88" y="404" font-size="17" fill="#8fb3d9">pull</text>
+<text x="230" y="404" font-size="17" fill="#7cc4ff">#85</text>
+<text x="88" y="442" font-size="17" fill="#8fb3d9">status</text>
+<circle class="dot" cx="238" cy="436" r="6" fill="#4ade80"/>
+<text x="254" y="442" font-size="17" fill="#4ade80">merged 2026-12-17</text>
+
+<!-- card 2: fix tested -->
+<rect x="600" y="150" width="740" height="350" rx="16" fill="url(#card)" stroke="#2a4a7a" stroke-width="1.5"/>
+<rect x="628" y="178" width="196" height="32" rx="16" fill="#5ff2c4" fill-opacity=".14" stroke="#5ff2c4"/>
+<text x="726" y="200" font-size="16" font-weight="700" fill="#9ff7da" text-anchor="middle">FIX TESTED</text>
+<text x="628" y="262" font-size="26" font-weight="700" fill="#d6e9ff">Dex TLS reload</text>
+<text x="628" y="296" font-size="18" fill="#8fb3d9">dexidp/dex#5053 · TLS Secret rotated, no restart</text>
+<line x1="628" y1="326" x2="1312" y2="326" stroke="#2a4a7a"/>
+<text x="628" y="366" font-size="17" fill="#8fb3d9">v2.46.1</text>
+<text x="790" y="366" font-size="17" fill="#ffc04d">NOT_OPENED_WITHIN_WINDOW</text>
+<text x="1080" y="366" font-size="17" fill="#ff6b85">old cert served</text>
+<text x="628" y="404" font-size="17" fill="#8fb3d9">fix branch</text>
+<text x="790" y="404" font-size="17" fill="#4ade80">OPENED_NEW_REVISION</text>
+<text x="1080" y="404" font-size="17" fill="#4ade80">new cert served</text>
+<text x="628" y="442" font-size="17" fill="#8fb3d9">status</text>
+<circle class="dot" cx="798" cy="436" r="6" fill="#4ade80"/>
+<text x="814" y="442" font-size="17" fill="#4ade80">merged 2026-12-22</text>
+</svg>
