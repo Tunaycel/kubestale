@@ -1,47 +1,122 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 560" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" role="img" aria-label="In the wild. Listed in awesome-k8s-security under Defending tools, merged on 2026-12-17. Used to test the Dex TLS reload fix, dexidp/dex#5053: Dex v2.46.1 gave NOT_OPENED_WITHIN_WINDOW and kept serving the old certificate; the fix branch gave OPENED_NEW_REVISION and served the new certificate with no restart. The pull request was merged on 2026-12-22.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 720" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" role="img" aria-label="In the wild, drawn as an isometric scene. The kubestale block links to two platforms. Left: listed in awesome-k8s-security under Defending tools, pull request 85, merged on 2026-12-17. Right: the Dex TLS reload fix, dexidp/dex#5053, as two stacked layers. v2.46.1: kubestale check gave NOT_OPENED_WITHIN_WINDOW, exit 1, and the old certificate was served. Fix branch: OPENED_NEW_REVISION, exit 0, new certificate served with no restart. Merged on 2026-12-22.">
 <title>In the wild: listed in awesome-k8s-security; used to test the Dex TLS reload fix dexidp/dex#5053</title>
-<style>text{white-space:pre}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}.dot{animation:pulse 2.4s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.dot{animation:none}}</style>
+<style>
+text{white-space:pre}
+@keyframes flow{from{stroke-dashoffset:120}to{stroke-dashoffset:0}}
+.flow{fill:none;stroke-width:2.2;stroke-dasharray:10 14;animation:flow 2.8s linear infinite}
+@keyframes ring{0%{opacity:.9;transform:scale(.55)}100%{opacity:0;transform:scale(1.25)}}
+.ring{transform-box:fill-box;transform-origin:center;animation:ring 3s ease-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.dot{animation:blink 2.4s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.flow,.ring,.dot{animation:none}.ring{display:none}}
+</style>
 <defs>
-<radialGradient id="bg" cx="30%" cy="30%" r="90%"><stop offset="0" stop-color="#16294f"/><stop offset=".55" stop-color="#0a1530"/><stop offset="1" stop-color="#050a18"/></radialGradient>
-<radialGradient id="blob" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#4f8dff" stop-opacity=".18"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/></radialGradient>
-<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#122447"/><stop offset="1" stop-color="#0b1834"/></linearGradient>
-<clipPath id="frame"><rect width="1400" height="560" rx="22"/></clipPath>
+<radialGradient id="bg" cx="50%" cy="35%" r="85%"><stop offset="0" stop-color="#16294f"/><stop offset=".55" stop-color="#0a1530"/><stop offset="1" stop-color="#050a18"/></radialGradient>
+<radialGradient id="fade" cx="50%" cy="55%" r="55%"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<mask id="gridmask"><rect width="1400" height="720" fill="url(#fade)"/></mask>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#3a6aa8" stroke-width="1"/></pattern>
+<linearGradient id="coreTop" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#25508f"/><stop offset="1" stop-color="#173563"/></linearGradient>
+<linearGradient id="glowG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4ade80" stop-opacity=".35"/><stop offset="1" stop-color="#4ade80" stop-opacity="0"/></linearGradient>
+<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<clipPath id="frame"><rect width="1400" height="720" rx="22"/></clipPath>
 </defs>
-<rect width="1400" height="560" rx="22" fill="url(#bg)"/>
-<circle cx="1180" cy="90" r="260" fill="url(#blob)" clip-path="url(#frame)"/>
 
-<text x="60" y="78" font-size="34" font-weight="700" fill="#d6e9ff">In the wild</text>
-<text x="60" y="112" font-size="18" fill="#8fb3d9">Where kubestale has been picked up or put to work</text>
+<g clip-path="url(#frame)">
+<rect width="1400" height="720" fill="url(#bg)"/>
 
-<!-- card 1: listed -->
-<rect x="60" y="150" width="500" height="350" rx="16" fill="url(#card)" stroke="#2a4a7a" stroke-width="1.5"/>
-<rect x="88" y="178" width="110" height="32" rx="16" fill="#9b8cff" fill-opacity=".18" stroke="#9b8cff"/>
-<text x="143" y="200" font-size="16" font-weight="700" fill="#c9c0ff" text-anchor="middle">LISTED</text>
-<text x="88" y="262" font-size="26" font-weight="700" fill="#d6e9ff">awesome-k8s-security</text>
-<text x="88" y="296" font-size="18" fill="#8fb3d9">magnologan/awesome-k8s-security</text>
-<line x1="88" y1="326" x2="532" y2="326" stroke="#2a4a7a"/>
-<text x="88" y="366" font-size="17" fill="#8fb3d9">section</text>
-<text x="230" y="366" font-size="17" fill="#d6e9ff">Defending tools</text>
-<text x="88" y="404" font-size="17" fill="#8fb3d9">pull</text>
-<text x="230" y="404" font-size="17" fill="#7cc4ff">#85</text>
-<text x="88" y="442" font-size="17" fill="#8fb3d9">status</text>
-<circle class="dot" cx="238" cy="436" r="6" fill="#4ade80"/>
-<text x="254" y="442" font-size="17" fill="#4ade80">merged 2026-12-17</text>
+<!-- isometric floor grid -->
+<g mask="url(#gridmask)" opacity=".35">
+  <g transform="matrix(0.866 0.5 -0.866 0.5 700 20)"><rect x="0" y="0" width="1200" height="1200" fill="url(#grid)"/></g>
+</g>
 
-<!-- card 2: fix tested -->
-<rect x="600" y="150" width="740" height="350" rx="16" fill="url(#card)" stroke="#2a4a7a" stroke-width="1.5"/>
-<rect x="628" y="178" width="196" height="32" rx="16" fill="#5ff2c4" fill-opacity=".14" stroke="#5ff2c4"/>
-<text x="726" y="200" font-size="16" font-weight="700" fill="#9ff7da" text-anchor="middle">FIX TESTED</text>
-<text x="628" y="262" font-size="26" font-weight="700" fill="#d6e9ff">Dex TLS reload</text>
-<text x="628" y="296" font-size="18" fill="#8fb3d9">dexidp/dex#5053 · TLS Secret rotated, no restart</text>
-<line x1="628" y1="326" x2="1312" y2="326" stroke="#2a4a7a"/>
-<text x="628" y="366" font-size="17" fill="#8fb3d9">v2.46.1</text>
-<text x="790" y="366" font-size="17" fill="#ffc04d">NOT_OPENED_WITHIN_WINDOW</text>
-<text x="1080" y="366" font-size="17" fill="#ff6b85">old cert served</text>
-<text x="628" y="404" font-size="17" fill="#8fb3d9">fix branch</text>
-<text x="790" y="404" font-size="17" fill="#4ade80">OPENED_NEW_REVISION</text>
-<text x="1080" y="404" font-size="17" fill="#4ade80">new cert served</text>
-<text x="628" y="442" font-size="17" fill="#8fb3d9">status</text>
-<circle class="dot" cx="798" cy="436" r="6" fill="#4ade80"/>
-<text x="814" y="442" font-size="17" fill="#4ade80">merged 2026-12-22</text>
+<!-- HUD header -->
+<text x="48" y="62" font-size="15" fill="#7cc4ff" letter-spacing="3">KUBESTALE // FIELD REPORT</text>
+<text x="48" y="98" font-size="32" font-weight="700" fill="#d6e9ff">In the wild</text>
+<path d="M48 116h260" stroke="#7cc4ff" stroke-opacity=".5"/>
+<text x="1352" y="62" font-size="13" fill="#8fb3d9" text-anchor="end">2 entries · verified on GitHub</text>
+<g font-size="13" text-anchor="end">
+  <text x="1352" y="86" fill="#9b8cff">■ listed</text>
+  <text x="1352" y="106" fill="#5ff2c4">■ fix tested</text>
+</g>
+
+<!-- links from core to platforms -->
+<path class="flow" d="M640 352 C 560 400, 470 420, 383 455" stroke="#9b8cff"/>
+<path class="flow" d="M760 352 C 860 380, 960 390, 1043 405" stroke="#5ff2c4"/>
+
+<!-- ===== LEFT PLATFORM: awesome-k8s-security (T=340,330 W=300 D=200 H=40) ===== -->
+<g>
+  <path d="M166.8 430 L426.6 580 L426.6 620 L166.8 470 Z" fill="#141f45" stroke="#9b8cff" stroke-opacity=".55"/>
+  <path d="M426.6 580 L599.8 480 L599.8 520 L426.6 620 Z" fill="#0d1636" stroke="#9b8cff" stroke-opacity=".55"/>
+  <path d="M340 330 L599.8 480 L426.6 580 L166.8 430 Z" fill="#1e2b62" stroke="#9b8cff" stroke-width="1.6"/>
+  <g transform="matrix(0.866 0.5 -0.866 0.5 340 330)">
+    <text x="22" y="46" font-size="22" font-weight="700" fill="#e6e1ff">awesome-k8s-security</text>
+    <text x="22" y="82" font-size="16" fill="#b9b0ff">section  Defending tools</text>
+    <text x="22" y="112" font-size="16" fill="#b9b0ff">pull     #85</text>
+    <circle class="dot" cx="28" cy="150" r="6" fill="#4ade80"/>
+    <text x="42" y="156" font-size="16" fill="#4ade80">merged 2026-12-17</text>
+  </g>
+  <g transform="matrix(0.866 0.5 0 1 166.8 430)">
+    <text x="16" y="26" font-size="13" fill="#9b8cff" letter-spacing="2">LISTED</text>
+  </g>
+</g>
+
+<!-- ===== RIGHT STACK: dexidp/dex#5053 ===== -->
+<!-- lower layer: v2.46.1 (T=1000,350 W=300 D=200 H=34) -->
+<g>
+  <path d="M826.8 450 L1086.6 600 L1086.6 634 L826.8 484 Z" fill="#2a1d10" stroke="#ffc04d" stroke-opacity=".7"/>
+  <path d="M1086.6 600 L1259.8 500 L1259.8 534 L1086.6 634 Z" fill="#1d140b" stroke="#ffc04d" stroke-opacity=".7"/>
+  <path d="M1000 350 L1259.8 500 L1086.6 600 L826.8 450 Z" fill="#3a2a12" stroke="#ffc04d" stroke-opacity=".8"/>
+  <g transform="matrix(0.866 0.5 0 1 826.8 450)">
+    <text x="12" y="23" font-size="12.5" fill="#ffc04d">v2.46.1  NOT_OPENED · exit 1</text>
+  </g>
+  <g transform="matrix(0.866 -0.5 0 1 1086.6 600)">
+    <text x="12" y="23" font-size="12.5" fill="#ff6b85">old cert served</text>
+  </g>
+</g>
+<!-- upper layer: fix branch (T=1000,286 W=300 D=200 H=34) -->
+<g>
+  <path d="M1000 286 L1259.8 436 L1086.6 536 L826.8 386 Z" fill="url(#glowG)" transform="translate(0 -14)" opacity=".6"/>
+  <path d="M826.8 386 L1086.6 536 L1086.6 570 L826.8 420 Z" fill="#0f2f2a" stroke="#5ff2c4" stroke-opacity=".7"/>
+  <path d="M1086.6 536 L1259.8 436 L1259.8 470 L1086.6 570 Z" fill="#0a221e" stroke="#5ff2c4" stroke-opacity=".7"/>
+  <path d="M1000 286 L1259.8 436 L1086.6 536 L826.8 386 Z" fill="#14403a" stroke="#5ff2c4" stroke-width="1.6"/>
+  <g transform="matrix(0.866 0.5 -0.866 0.5 1000 286)">
+    <text x="22" y="44" font-size="22" font-weight="700" fill="#dffff5">dexidp/dex#5053</text>
+    <text x="22" y="78" font-size="16" fill="#9ff7da">TLS Secret rotated</text>
+    <text x="22" y="106" font-size="16" fill="#9ff7da">no SIGHUP, no restart</text>
+    <circle class="dot" cx="28" cy="146" r="6" fill="#4ade80"/>
+    <text x="42" y="152" font-size="16" fill="#4ade80">merged 2026-12-22</text>
+  </g>
+  <g transform="matrix(0.866 0.5 0 1 826.8 386)">
+    <text x="12" y="23" font-size="12.5" fill="#5ff2c4">fix  OPENED_NEW_REVISION · exit 0</text>
+  </g>
+  <g transform="matrix(0.866 -0.5 0 1 1086.6 536)">
+    <text x="12" y="23" font-size="12.5" fill="#4ade80">new cert served</text>
+  </g>
+</g>
+
+<!-- ===== CORE: kubestale (T=700,150 W=D=140 H=120) ===== -->
+<g>
+  <ellipse class="ring" cx="700" cy="220" rx="150" ry="86" fill="none" stroke="#7cc4ff" stroke-width="1.5"/>
+  <path d="M578.8 220 L700 290 L700 410 L578.8 340 Z" fill="#11264a" stroke="#7cc4ff" stroke-opacity=".7"/>
+  <path d="M700 290 L821.2 220 L821.2 340 L700 410 Z" fill="#0b1b38" stroke="#7cc4ff" stroke-opacity=".7"/>
+  <path d="M700 150 L821.2 220 L700 290 L578.8 220 Z" fill="url(#coreTop)" stroke="#7cc4ff" stroke-width="1.8" filter="url(#glow)"/>
+  <g transform="matrix(0.866 0.5 -0.866 0.5 700 150)">
+    <text x="14" y="78" font-size="23" font-weight="700" fill="#e8f4ff">kubestale</text>
+  </g>
+  <g transform="matrix(0.866 0.5 0 1 578.8 220)" font-size="13" fill="#7cc4ff">
+    <text x="12" y="30">L0 procfs</text>
+    <text x="12" y="56">L1 eBPF</text>
+    <text x="12" y="82">L2 TLS</text>
+  </g>
+  <g transform="matrix(0.866 -0.5 0 1 700 290)" font-size="13" fill="#8fb3d9">
+    <text x="14" y="30">check</text>
+    <text x="14" y="56">scan</text>
+    <text x="14" y="82">probe</text>
+  </g>
+</g>
+
+<!-- footer ticker -->
+<path d="M48 668h1304" stroke="#2a4a7a"/>
+<text x="48" y="696" font-size="13" fill="#8fb3d9">awesome-k8s-security#85 · merged 2026-12-17     dexidp/dex#5053 · kind, v2.46.1 vs fix branch · merged 2026-12-22</text>
+</g>
 </svg>
