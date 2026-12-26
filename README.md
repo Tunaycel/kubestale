@@ -30,6 +30,7 @@ Secrets Operator, Vault or cert-manager, and applications that claim to hot-relo
   - [The check sequence](#the-check-sequence)
   - [Layer 2: TLS probe](#layer-2-tls-probe)
 - [Finding the target](#finding-the-target)
+- [In the wild](#in-the-wild)
 - [Install](#install)
 - [Usage](#usage)
 - [Requirements](#requirements)
@@ -266,6 +267,20 @@ kubestale needs the container's init process and the path the volume is mounted 
 - **Sandboxed runtimes.** gVisor and Kata run the container in their own kernel, so its opens
   never reach the host's hook. They are recognised from the CRI's runtime type and handler
   (`runsc`, `gvisor`, `kata`) and reported `UNSUPPORTED`.
+
+## In the wild
+
+- **Listed in [awesome-k8s-security](https://github.com/magnologan/awesome-k8s-security)**
+  under Defending tools
+  ([magnologan/awesome-k8s-security#85](https://github.com/magnologan/awesome-k8s-security/pull/85),
+  merged on 2026-12-17).
+- **Used to test a Dex fix.** On kind, Dex v2.46.1 kept serving the old certificate after its TLS
+  Secret was rotated, and `check` reported `NOT_OPENED_WITHIN_WINDOW`. With the branch of
+  [dexidp/dex#5053](https://github.com/dexidp/dex/pull/5053), it reported `OPENED_NEW_REVISION`
+  for the `dex` process, and the new certificate was served without a restart. The results were
+  posted on the pull request
+  ([comment](https://github.com/dexidp/dex/pull/5053#issuecomment-7751349152)), which was merged
+  on 2026-12-22.
 
 ## Install
 
